@@ -15,7 +15,7 @@ LIVE = os.path.join(ROOT, "docs", "results", "live.json")
 README = os.path.join(ROOT, "README.md")
 BEGIN = "<!-- results:begin -->"
 END = "<!-- results:end -->"
-COMMAND = "python -m driver.emu_suite --out docs/results/search.json --readme"
+COMMAND = "python -m driver.emu_suite --out docs/results/search.json --readme --jobs 1"
 
 
 def load(path):
@@ -35,13 +35,21 @@ def live_cell(runs):
 
 def render(search, live):
     """The README block body for the result documents."""
-    head = ["landscape", "enemies", "search actions", "search energy", "live"]
+    head = [
+        "landscape",
+        "enemies",
+        "search actions",
+        "search energy",
+        "seconds",
+        "live",
+    ]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for key in sorted(search, key=int):
         rec = search[key]
         runs = [r for r in live if r["landscape"] == rec["landscape"]]
         won = "" if rec["won"] else " (not won)"
         cells = [key, str(rec["enemies"]), f"{rec['actions']}{won}", str(rec["energy"])]
+        cells.append("—" if rec["seconds"] is None else f"{rec['seconds']:.1f}")
         rows.append("| " + " | ".join(cells + [live_cell(runs)]) + " |")
     return "\n".join(rows) + f"\n\nRegenerate with `{COMMAND}`.\n"
 

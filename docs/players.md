@@ -120,7 +120,7 @@ two programs' output records first part (`kbd_prog.first_difference`). The run's
 
 ## Results
 
-`python -m driver.emu_suite --out docs/results/search.json --readme` plays the twelve suite
+`python -m driver.emu_suite --out docs/results/search.json --readme --jobs 1` plays the twelve suite
 boards (0 42 60 110 298 321 335 373 1442 9716 9795 9950; the last three are the hardest in
 `out/hardest_128.txt`) and regenerates the README results table from
 `docs/results/search.json` and the live runs in `docs/results/live.json`. The README table is

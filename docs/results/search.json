@@ -7,6 +7,7 @@
   "frames": 5336,
   "landscape": 0,
   "preset": "wide",
+  "seconds": 11.1,
   "won": true
  },
  "110": {
@@ -17,6 +18,7 @@
   "frames": 9844,
   "landscape": 110,
   "preset": "wide",
+  "seconds": 17.0,
   "won": true
  },
  "1442": {
@@ -27,6 +29,7 @@
   "frames": 10462,
   "landscape": 1442,
   "preset": "wide",
+  "seconds": 95.4,
   "won": true
  },
  "298": {
@@ -37,6 +40,7 @@
   "frames": 9510,
   "landscape": 298,
   "preset": "wide",
+  "seconds": 67.4,
   "won": true
  },
  "321": {
@@ -47,6 +51,7 @@
   "frames": 8651,
   "landscape": 321,
   "preset": "wide",
+  "seconds": 59.0,
   "won": true
  },
  "335": {
@@ -57,6 +62,7 @@
   "frames": 12213,
   "landscape": 335,
   "preset": "wide",
+  "seconds": 59.2,
   "won": true
  },
  "373": {
@@ -67,6 +73,7 @@
   "frames": 9047,
   "landscape": 373,
   "preset": "wide",
+  "seconds": 32.1,
   "won": true
  },
  "42": {
@@ -77,6 +84,7 @@
   "frames": 8075,
   "landscape": 42,
   "preset": "wide",
+  "seconds": 16.2,
   "won": true
  },
  "60": {
@@ -87,6 +95,7 @@
   "frames": 11013,
   "landscape": 60,
   "preset": "wide",
+  "seconds": 44.1,
   "won": true
  },
  "9716": {
@@ -97,6 +106,7 @@
   "frames": 12947,
   "landscape": 9716,
   "preset": "wide",
+  "seconds": 46.9,
   "won": true
  },
  "9795": {
@@ -107,6 +117,7 @@
   "frames": 16055,
   "landscape": 9795,
   "preset": "wide",
+  "seconds": 97.9,
   "won": true
  },
  "9950": {
@@ -117,6 +128,7 @@
   "frames": 11695,
   "landscape": 9950,
   "preset": "wide",
+  "seconds": 79.4,
   "won": true
  }
 }

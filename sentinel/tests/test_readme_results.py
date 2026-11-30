@@ -8,7 +8,14 @@ from sentinel.tests import readme_results as rr
 
 SEARCH = rr.load(rr.SEARCH)
 LIVE = rr.load(rr.LIVE)
-REC = {"landscape": 7, "enemies": 3, "actions": 5, "energy": 2, "won": True}
+REC = {
+    "landscape": 7,
+    "enemies": 3,
+    "actions": 5,
+    "energy": 2,
+    "won": True,
+    "seconds": 9.46,
+}
 
 
 def test_readme_block_matches_data():
@@ -41,13 +48,15 @@ def test_render_lists_each_live_run_linking_its_media():
         {"landscape": 7, "actions": 5, "energy": 4, "media": "m.png"},
     ]
     out = rr.render({"7": REC}, runs)
-    assert "| 7 | 3 | 5 | 2 | **6 actions**, energy 1<br>" in out
+    assert "| 7 | 3 | 5 | 2 | 9.5 | **6 actions**, energy 1<br>" in out
     assert "[**5 actions**, energy 4](m.png) |" in out and f"`{rr.COMMAND}`" in out
 
 
 def test_render_unwon_and_no_live():
     out = rr.render({"7": {**REC, "won": False}}, [])
-    assert "| 7 | 3 | 5 (not won) | 2 | — |" in out
+    assert "| 7 | 3 | 5 (not won) | 2 | 9.5 | — |" in out
+    out = rr.render({"7": {**REC, "seconds": None}}, [])
+    assert "| 7 | 3 | 5 | 2 | — | — |" in out
 
 
 def test_splice_and_rewrite(tmp_path, monkeypatch):
@@ -65,7 +74,13 @@ def test_splice_and_rewrite(tmp_path, monkeypatch):
 
 def test_a_record_digests_its_trace_and_carries_the_preset():
     trace = [[10, "absorb", [1, 2], 11, 1.875], [20, "wait", [1, 2], 11, 1.875]]
-    result = {"landscape": 7, "enemies": 3, "trace": trace, "final_energy": 11}
+    result = {
+        "landscape": 7,
+        "enemies": 3,
+        "trace": trace,
+        "final_energy": 11,
+        "wall_seconds": 9.5,
+    }
     rec = emu_suite.summary({**result, "won": True, "frames": 20}, "narrow")
     assert rec == {
         "landscape": 7,
@@ -73,6 +88,7 @@ def test_a_record_digests_its_trace_and_carries_the_preset():
         "actions": 2,
         "energy": 11,
         "frames": 20,
+        "seconds": 9.5,
         "won": True,
         "preset": "narrow",
         "digest": emu_suite.digest(trace),

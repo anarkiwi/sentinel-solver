@@ -41,6 +41,7 @@ def summary(result, preset):
         "actions": len(result["trace"]),
         "energy": result.get("final_energy"),
         "frames": result.get("frames"),
+        "seconds": result.get("wall_seconds"),
         "won": bool(result.get("won")),
         "preset": preset,
         "digest": digest(result["trace"]),
