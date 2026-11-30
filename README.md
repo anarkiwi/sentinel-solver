@@ -28,28 +28,30 @@ python -m driver.avi2apng renders/player_ls335_search.avi   # the AVI as an embe
 ```
 
 <!-- results:begin -->
-| landscape | enemies | search actions | search energy | live |
-|---|---|---|---|---|
-| 0 | 1 | 10 | 0 | — |
-| 42 | 2 | 16 | 1 | [**16 actions**, energy 1](docs/media/ls42_search_win.png) |
-| 60 | 7 | 21 | 4 | — |
-| 110 | 3 | 17 | 2 | — |
-| 298 | 7 | 18 | 7 | — |
-| 321 | 7 | 17 | 2 | — |
-| 335 | 7 | 26 | 1 | [**26 actions**, energy 1](docs/media/ls335_search_win.png) |
-| 373 | 7 | 16 | 1 | — |
-| 1442 | 8 | 18 | 5 | [**18 actions**, energy 5](docs/media/ls1442_search_win.png) |
-| 9716 | 8 | 26 | 3 | [**26 actions**, energy 3](docs/media/ls9716_search_win.png) |
-| 9795 | 8 | 45 | 2 | [**45 actions**, energy 2](docs/media/ls9795_search_win.png) |
-| 9950 | 8 | 25 | 4 | [**25 actions**, energy 4](docs/media/ls9950_search_win.png) |
+| landscape | enemies | search actions | search energy | seconds | live |
+|---|---|---|---|---|---|
+| 0 | 1 | 10 | 0 | 11.1 | — |
+| 42 | 2 | 16 | 1 | 16.2 | [**16 actions**, energy 1](docs/media/ls42_search_win.png) |
+| 60 | 7 | 21 | 4 | 44.1 | — |
+| 110 | 3 | 17 | 2 | 17.0 | — |
+| 298 | 7 | 18 | 7 | 67.4 | — |
+| 321 | 7 | 17 | 2 | 59.0 | — |
+| 335 | 7 | 26 | 1 | 59.2 | [**26 actions**, energy 1](docs/media/ls335_search_win.png) |
+| 373 | 7 | 16 | 1 | 32.1 | — |
+| 1442 | 8 | 18 | 5 | 95.4 | [**18 actions**, energy 5](docs/media/ls1442_search_win.png) |
+| 9716 | 8 | 26 | 3 | 46.9 | [**26 actions**, energy 3](docs/media/ls9716_search_win.png) |
+| 9795 | 8 | 45 | 2 | 97.9 | [**45 actions**, energy 2](docs/media/ls9795_search_win.png) |
+| 9950 | 8 | 25 | 4 | 79.4 | [**25 actions**, energy 4](docs/media/ls9950_search_win.png) |
 
-Regenerate with `python -m driver.emu_suite --out docs/results/search.json --readme`.
+Regenerate with `python -m driver.emu_suite --out docs/results/search.json --readme --jobs 1`.
 <!-- results:end -->
 
 Results are generated from [docs/results/](docs/results/) (`search.json`: the search
-player's emulated runs with a trace digest; `live.json`: live runs with their media); the
-staleness test fails when the table drifts from the data. Enemy counts include the
-Sentinel, so eight is the game's maximum. See [players.md](docs/players.md) and
+player's emulated runs with a trace digest and wall `seconds`; `live.json`: live runs with
+their media); the staleness test fails when the table drifts from the data. Enemy counts include the
+Sentinel, so eight is the game's maximum. Seconds are wall time with one board at a time on
+a Core i7-13700F (24 threads) and RTX 5080, `SENTINEL_BACKEND=cuda NUMBA_NUM_THREADS=24`,
+vagrant-moses 0.24.0. See [players.md](docs/players.md) and
 [media.md](docs/media.md).
 
 A landscape is identified by one number: the one a player types on the keypad. Every tool
