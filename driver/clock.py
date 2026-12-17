@@ -12,14 +12,26 @@ _FRAME_CP_ATTR = "sentinel_frame_cp"
 _STOP_CP_ATTR = "sentinel_frame_stop_cp"
 
 
+def _cached_checkpoint(bm, attr, halted, **kwargs):
+    """checknum of the $9630 checkpoint ``kwargs`` describe, installed once and cached
+    on the BinMon as ``attr`` (``halted``: install with the machine halted)."""
+    cp = getattr(bm, attr, None)
+    if cp is None:
+        if halted:
+            with bm.halted():
+                cp = bm.checkpoint_set(FRAME_PC, **kwargs).checknum
+        else:
+            cp = bm.checkpoint_set(FRAME_PC, **kwargs).checknum
+        setattr(bm, attr, cp)
+    return cp
+
+
 def frame_checkpoint(bm):
     """checknum of a silent, non-stopping $9630 checkpoint, cached on the BinMon so
     every caller shares ONE counter."""
-    cp = getattr(bm, _FRAME_CP_ATTR, None)
-    if cp is None:
-        cp = bm.checkpoint_set(FRAME_PC, stop_when_hit=False, silent=True).checknum
-        setattr(bm, _FRAME_CP_ATTR, cp)
-    return cp
+    return _cached_checkpoint(
+        bm, _FRAME_CP_ATTR, False, stop_when_hit=False, silent=True
+    )
 
 
 def stop_checkpoint(bm):
@@ -27,12 +39,7 @@ def stop_checkpoint(bm):
     reused. Installing per call is delivered to a running machine and only serviced
     at the next vsync poll, so it lands on a host-timed frame boundary and can miss
     the frame it was meant to catch (measured: 37 misses per 1655 stops)."""
-    cp = getattr(bm, _STOP_CP_ATTR, None)
-    if cp is None:
-        with bm.halted():
-            cp = bm.checkpoint_set(FRAME_PC, stop_when_hit=True, silent=False).checknum
-        setattr(bm, _STOP_CP_ATTR, cp)
-    return cp
+    return _cached_checkpoint(bm, _STOP_CP_ATTR, True, stop_when_hit=True, silent=False)
 
 
 def frames(bm):

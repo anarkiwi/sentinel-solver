@@ -99,11 +99,12 @@ def _prepared(landscape_number):
 
 def _build_golden():
     """{ 'ls,h,v': {cycles, examine/object/terrain-fill cycles, counts} } over VIEWS."""
-    out = {}
-    for ls, h, v in VIEWS:
+
+    def record(ls, h, v):
         cpu, mem = _prepared(ls)
-        out[f"{ls},{h},{v}"] = _measure_plot_world(cpu, mem, h, v)
-    return out
+        return _measure_plot_world(cpu, mem, h, v)
+
+    return golden.per_view(VIEWS, record)
 
 
 def _check(data):

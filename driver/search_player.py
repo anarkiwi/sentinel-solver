@@ -168,16 +168,7 @@ def _named(move):
 
 def key_of(node):
     """:func:`bp.lexicographic`'s keys of ``node`` as a tuple, larger better."""
-    f = node.fields()
-    return (
-        f["won"],
-        -f["enemies"],
-        -f["area"],
-        f["home"],
-        -f["seen"],
-        f["eye"],
-        f["energy"],
-    )
+    return bp.lexicographic(node.fields())[1]
 
 
 def line_bound(parent, bound):

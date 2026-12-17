@@ -22,14 +22,9 @@ _CLEAR = np.array([pancost.CLEAR_FRAMES[0 if m else 1] for m in pancost.PAN_MODE
 _SCROLL = np.array([SCROLL[0 if d < pancost.V_UP else 1] for d in range(4)])
 
 
-def _distance(a, b):
-    """:func:`aimcost.angle_dist` over arrays."""
-    return np.abs(((b - a) + 128) % 256 - 128)
-
-
 def press_plan(h0, h1):
     """:func:`aimcost.h_press_count` over arrays: ``(u-turn presses, step presses)``."""
-    d = _distance(h0, h1) // aimcost.AZIMUTH_STEP
+    d = aimcost.angle_dist(h0, h1) // aimcost.AZIMUTH_STEP
     turn = (1 + (aimcost.UTURN_STEP - d)) < d
     return turn.astype(np.int64), np.where(turn, aimcost.UTURN_STEP - d, d)
 
@@ -40,7 +35,7 @@ def notch_plots(h0, v0, h1, v1):
     aim ``(h0[i], v0[i])`` to ``(h1[i], v1[i])`` in order and ``valid`` masking padding.
     """
     turn, ns = press_plan(h0, h1)
-    nv = _distance(v0, v1) // aimcost.PITCH_STEP
+    nv = aimcost.angle_dist(v0, v1) // aimcost.PITCH_STEP
     j = np.arange(int((ns + nv).max(initial=0)))[None, :]
     start = np.where(turn > 0, h0 ^ 0x80, h0)
     step = np.where(((h1 - start) & 0xFF) < 0x80, 1, -1)
@@ -115,7 +110,7 @@ def aim_parts(mems, row, lat, h0, v0, cells, grids):
     vi, hi = np.divmod(cell, nh[lat[req]])
     h1, v1 = hgrid[lat[req], hi], vgrid[lat[req], vi]
     start_h, start_v = h0[req], v0[req]
-    vs = _distance(start_v, v1) // aimcost.PITCH_STEP
+    vs = aimcost.angle_dist(start_v, v1) // aimcost.PITCH_STEP
     up = (v1 - start_v) % 256 < 0x80
     turn_c, ns_c = press_plan(start_h, h1)
 

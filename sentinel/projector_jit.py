@@ -185,16 +185,10 @@ def _tile_byte(mem, x, y):
 def _ground(mem, x, y):
     """terrain.resolve_ground: (height, slope) at (x,y).  An object tile resolves to the
     bottommost stacked object's z_height with slope 0."""
-    b = _tile_byte(mem, x, y)
+    height, b, _levels = _tile_height(mem, x, y)
     if b < _OBJECT_TILE:
-        return b >> 4, b & 0x0F
-    slot = b & 0x3F
-    for _ in range(_NUM_SLOTS):
-        flags = int(mem[_OFLAGS + slot])
-        if flags < 0x40:  # on the ground
-            break
-        slot = flags & 0x3F
-    return int(mem[_OZHEIGHT + slot]), 0
+        return height, b & 0x0F
+    return height, 0
 
 
 @spec(inline=True)

@@ -897,16 +897,27 @@ def _object_base_cycles(state, tile_bytes):
     return total
 
 
+def _view_args(state, view, observer):
+    """``(h, v, ref_lo, observer)`` of a request's ``view`` (``None`` when it has no aim);
+    ``ref_lo`` is $001F, $1FD0 on an odd-column strip."""
+    if not view or view.get("h_angle") is None:
+        return None
+    return (
+        view["h_angle"] & 0xFF,
+        (view.get("v_angle") or 0) & 0xFF,
+        (view.get("ref_lo") or 0) & 0xFF,
+        state.player if observer is None else observer,
+    )
+
+
 def render_cost(state, view, observer=None, mode=PLAY_MODE, window=None, rows=None):
     """One plot_world pass in PAL frames (docs/architecture.md): examine floor +
     terrain/object prepare_polygon floors + the area fill proxy, into ``mode``'s $2993
     buffer. ``view`` maps ``h_angle``/``v_angle``; 0.0 if none."""
-    if not view or view.get("h_angle") is None:
+    args = _view_args(state, view, observer)
+    if args is None:
         return 0.0
-    h = view["h_angle"] & 0xFF
-    v = (view.get("v_angle") or 0) & 0xFF
-    ref_lo = (view.get("ref_lo") or 0) & 0xFF  # $001F, $1FD0 on an odd-column strip
-    obs = state.player if observer is None else observer
+    h, v, ref_lo, obs = args
 
     def make():
         setup = _setup(state, h, v, obs, mode, window, ref_lo)
@@ -1130,12 +1141,10 @@ def prime_costs(state, requests):
     skey = scene_key(state)
     wanted = _Wanted()
     for view, observer, mode, window, rows in requests:
-        if not view or view.get("h_angle") is None:
+        args = _view_args(state, view, observer)
+        if args is None:
             continue
-        h = view["h_angle"] & 0xFF
-        v = (view.get("v_angle") or 0) & 0xFF
-        ref_lo = (view.get("ref_lo") or 0) & 0xFF
-        obs = state.player if observer is None else observer
+        h, v, ref_lo, obs = args
         key = (skey, obs, h, v, mode, window, rows, ref_lo)
         if key not in _COST_CACHE:
             wanted.add(state, key, (h, v, obs, mode, window, rows, ref_lo))

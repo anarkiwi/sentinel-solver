@@ -8,7 +8,7 @@ visibility, replayed without an emulator so parity is proven in CI without the R
 import json
 import os
 
-from sentinel.state import State
+from sentinel.tests import golden
 from sentinel import terrain, memmap as mm
 
 GOLDEN = os.path.join(os.path.dirname(__file__), "golden_los.json")
@@ -19,18 +19,10 @@ def _golden():
         return json.load(f)
 
 
-def _rebuild(regions):
-    mem = bytearray(0x10000)
-    for addr, hx in regions:
-        blob = bytes.fromhex(hx)
-        mem[addr : addr + len(blob)] = blob
-    return State(mem)
-
-
 def test_tile_byte_matches_memmap_index_in_range():
     # the ROM addressing form used by terrain.tile_byte equals TILES_TABLE+tidx.
     g = next(iter(_golden().values()))
-    state = _rebuild(g["regions"])
+    state = golden.rebuild_state(g["regions"])
     for x in range(mm.N):
         for y in range(mm.N):
             assert (
@@ -41,7 +33,7 @@ def test_tile_byte_matches_memmap_index_in_range():
 
 def test_resolve_ground_is_in_range():
     g = next(iter(_golden().values()))
-    state = _rebuild(g["regions"])
+    state = golden.rebuild_state(g["regions"])
     for y in range(mm.N):
         for x in range(mm.N):
             h, s = terrain.resolve_ground(state, x, y)

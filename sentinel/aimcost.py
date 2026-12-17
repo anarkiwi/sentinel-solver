@@ -42,7 +42,8 @@ def bearing_to(ex, ey, tx, ty):
 
 def angle_dist(a, b):
     """Shortest distance between two 256-unit compass angles, 0..128 (i.e. the
-    ``abs(((b - a) + 128) % 256 - 128)`` idiom, in one place)."""
+    ``abs(((b - a) + 128) % 256 - 128)`` idiom, in one place); arrays work elementwise.
+    """
     return abs(((b - a) + 128) % 256 - 128)
 
 

@@ -143,15 +143,22 @@ def test_convert_drops_the_blanks_and_keeps_the_play(tmp_path, monkeypatch):
     assert np.array_equal(_decode_rgb(out), palette[frames[[0, 3, 4]]])
 
 
-def test_convert_holds_a_repeat_as_delay_instead_of_a_frame(tmp_path, monkeypatch):
+@pytest.mark.parametrize("speed,seconds", [(1.0, 0.4), (4.0, 0.1)])
+def test_convert_holds_a_repeat_as_delay_instead_of_a_frame(
+    tmp_path, monkeypatch, speed, seconds
+):
     frames = np.stack([_board(0), _board(0), _board(0), _board(1)])
     _fake_decode(monkeypatch, frames, fps=10.0)
     info = avi2apng.convert(
-        "x.avi", str(tmp_path / "r.png"), crop=False, log=lambda _m: None
+        "x.avi",
+        str(tmp_path / "r.png"),
+        speed=speed,
+        crop=False,
+        log=lambda _m: None,
     )
 
     assert info["frames"] == 2
-    assert info["seconds"] == pytest.approx(0.4)
+    assert info["seconds"] == pytest.approx(seconds)
 
 
 def test_convert_decimates_to_the_asked_frame_rate(tmp_path, monkeypatch):
@@ -174,17 +181,6 @@ def test_speed_shortens_the_run_without_dropping_a_frame(tmp_path, monkeypatch):
     assert info["frames"] == 10
     assert info["seconds"] == pytest.approx(0.5)  # 1.0s of source, played twice over
     assert np.array_equal(_decode_rgb(out), palette[frames])
-
-
-def test_speed_scales_a_held_repeat_too(tmp_path, monkeypatch):
-    frames = np.stack([_board(0), _board(0), _board(0), _board(1)])
-    _fake_decode(monkeypatch, frames, fps=10.0)
-    info = avi2apng.convert(
-        "x.avi", str(tmp_path / "held.png"), speed=4.0, crop=False, log=lambda _m: None
-    )
-
-    assert info["frames"] == 2
-    assert info["seconds"] == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("speed", [0.0, -1.0])

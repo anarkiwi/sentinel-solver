@@ -9,6 +9,7 @@ import json
 import os
 
 from sentinel.state import State
+from sentinel.tests import golden
 from sentinel import actions, energy, memmap as mm
 
 GOLDEN = os.path.join(os.path.dirname(__file__), "golden_actions.json")
@@ -27,14 +28,6 @@ SPANS = [
 def _golden():
     with open(GOLDEN) as f:
         return json.load(f)
-
-
-def _rebuild(regions):
-    mem = bytearray(0x10000)
-    for addr, hx in regions:
-        blob = bytes.fromhex(hx)
-        mem[addr : addr + len(blob)] = blob
-    return State(mem)
 
 
 def _assert_regions(state, post, skip=()):
@@ -96,7 +89,7 @@ def test_creates_match_rom():
     recs = [r for r in _golden() if r["op"] in ("create", "stack")]
     assert len(recs) >= 5
     for rec in recs:
-        state = _rebuild(rec["pre"])
+        state = golden.rebuild_state(rec["pre"])
         op = rec["op"]
         skip = ()
         if op == "create":
