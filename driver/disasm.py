@@ -8,19 +8,42 @@ addresses is a range, listed as the CPU sees memory once landscape ``N`` is in p
 import argparse
 
 from jennings.devices.mpu6502 import MPU
-from jennings.disassembler import Disassembler
 
 from sentinel import emu
+
+# addressing mode -> (operand bytes, operand text format)
+_MODES = {
+    "imp": (0, ""),
+    "acc": (0, " A"),
+    "imm": (1, " #${:02x}"),
+    "zpg": (1, " ${:02x}"),
+    "zpx": (1, " ${:02x},X"),
+    "zpy": (1, " ${:02x},Y"),
+    "abs": (2, " ${:04x}"),
+    "abx": (2, " ${:04x},X"),
+    "aby": (2, " ${:04x},Y"),
+    "ind": (2, " (${:04x})"),
+    "inx": (1, " (${:02x},X)"),
+    "iny": (1, " (${:02x}),Y"),
+    "rel": (1, " ${:04x}"),
+}
+
+
+def instruction_at(ram, pc):
+    """``(length, text)`` of the instruction at ``pc``; a branch shows its target."""
+    mnemonic, mode = MPU.disassemble[ram[pc]]
+    size, fmt = _MODES[mode]
+    operand = int.from_bytes(ram[pc + 1 : pc + 1 + size], "little")
+    if mode == "rel":
+        operand = (pc + 2 + (operand - 256 if operand > 127 else operand)) & 0xFFFF
+    return size + 1, mnemonic + fmt.format(operand)
 
 
 def listing(ram, start, end):
     """``[(address, text)]`` of the instructions from ``start`` up to ``end``."""
-    mpu = MPU()
-    mpu.memory[: len(ram)] = list(ram)
-    dis = Disassembler(mpu)
     out, pc = [], start
     while pc < end:
-        n, text = dis.instruction_at(pc)
+        n, text = instruction_at(ram, pc)
         out.append((pc, text))
         pc += n
     return out
