@@ -1,8 +1,9 @@
 numpy>=2.5.5
 tqdm>=4.70.1
 numba>=0.68.1
-jennings>=0.33.1
+jennings>=0.40.0
+dejennings>=0.1.2
 vice-driver>=0.6.0
 av>=19.0.2
 d64>=1.10
-vagrant-moses>=0.26.0
+vagrant-moses>=0.33.0
