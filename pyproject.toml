@@ -1,0 +1,25 @@
+[tool.pysayme]
+roots = ["sentinel", "driver", "conftest.py"]
+behaviour = true
+
+[tool.pysayme.allow]
+"driver/crt.py:start -> vice_driver:BinMon.resource_set_string" = "a VIDEO_RECORD body, not a RESOURCE_SET one; only the byte packing looks alike"
+"sentinel/kern_cuda.py:render_kernel.render_kernel_ -> sentinel/pricing_jit.py:render_many" = "the CUDA thread-per-scene kernel and its CPU loop over the same specs"
+"sentinel/los.py:_mul8 -> sentinel/los_jit.py:_vmul8" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/los.py:sin_cos_lookup -> sentinel/los_jit.py:_vsin_cos" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/los_jit.py:_march_batch_parallel -> sentinel/los_jit.py:_march_batch_serial" = "prange and range loops cannot share one numba body"
+"sentinel/objectcost.py:pass_cycles -> sentinel/rendercost.py:fill_pass" = "the same pass loop, with the object stacks interleaved per tile"
+"sentinel/projector.py:_neg16 -> sentinel/projector_jit.py:_neg16" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/projector.py:_signed16 -> sentinel/projector_jit.py:_signed16" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/projector.py:_tile_xy -> sentinel/projector_jit.py:_tile_xy" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/relative.py:_calc_hypotenuse -> sentinel/sight_jit.py:_calc_hypotenuse" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/relative.py:_vertical_angle -> sentinel/sight_jit.py:_vertical_angle" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/relative.py:_ror -> sentinel/sight_jit.py:_ror" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
+"sentinel/los.py:invert16 -> sentinel/tests/test_los_jit.py:_slope_quad_reference" = "the test reference restates the ROM routine independently"
+"sentinel/los_jit.py:_vinvert16 -> sentinel/tests/test_los_jit.py:_slope_quad_reference" = "the test reference restates the ROM routine independently"
+"sentinel/los_jit.py:_vmul_dbl_by_byte -> sentinel/tests/test_los_jit.py:_march_reference" = "the test reference restates the ROM routine independently"
+"sentinel/los_jit.py:_object_surface -> sentinel/tests/test_los_jit.py:_object_surface_reference" = "the test reference restates the ROM routine independently"
+"sentinel/rendercost.py:fill_pass -> sentinel/projector_jit.py:scan_scene" = "scan_scene runs fill_pass's loop interleaved with the projection"
+"sentinel/tests/test_exposure_jit.py:_exposures -> driver/visibility_audit.py:seen_by" = "the test enumerates exposures independently of the audit"
+"sentinel/tests/test_exposure_jit.py:_exposures -> sentinel/sight_table.py:SightTable._ask" = "the test enumerates exposures independently of the table"
+"sentinel/tests/test_los_jit.py:_state_args -> sentinel/tests/test_landtable.py:_landings" = "test setup that reads alike"

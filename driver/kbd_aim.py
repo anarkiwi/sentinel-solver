@@ -159,6 +159,15 @@ class KbdDriver:
         """
         return self._run_past_redraw(self.PC_IRQ_SCAN, timeout)
 
+    def _press_on_scan(self, r, c, timeout):
+        """Press key ``(r, c)`` HALTED on the scan after ONE idle scan, and run to the end of
+        that scan ($967B) with the key still down."""
+        self._run_to_scan(timeout)
+        self.bm.advance_instructions(1)  # off the anchor, into the scan
+        self._run_to_scan(timeout)  # that idle scan re-armed the latch
+        self.bm.keymatrix_set([(r, c, 1)])  # press WHILE HALTED
+        self.bm.run_until_pc(self.PC_IRQ_SCAN_DONE, timeout=timeout)
+
     def _one_scan_press(self):
         """Hold SPACE for EXACTLY ONE gated full input scan ($9678->$967B), after ONE idle scan.
 
@@ -168,11 +177,7 @@ class KbdDriver:
         r, c = _k("SPACE")
         with self.bm.halted():
             try:
-                self._run_to_scan(10.0)
-                self.bm.advance_instructions(1)  # off the anchor, into the scan
-                self._run_to_scan(10.0)  # that idle scan re-armed the latch
-                self.bm.keymatrix_set([(r, c, 1)])  # press WHILE HALTED
-                self.bm.run_until_pc(self.PC_IRQ_SCAN_DONE, timeout=10.0)
+                self._press_on_scan(r, c, 10.0)
             finally:
                 self.bm.keymatrix_release_all()
         self._resume()
@@ -308,11 +313,7 @@ class KbdDriver:
         with self.bm.halted():
             try:
                 for _ in range(45):
-                    self._run_to_scan()
-                    self.bm.advance_instructions(1)  # off the anchor
-                    self._run_to_scan()  # idle scan ran
-                    self.bm.keymatrix_set([(r, c, 1)])  # press WHILE HALTED
-                    self.bm.run_until_pc(self.PC_IRQ_SCAN_DONE, timeout=6.0)
+                    self._press_on_scan(r, c, 6.0)
                     flags = self.bm.mem_get(0x0CE8, 0x0CEB)
                     self.bm.keymatrix_release_all()  # before the next scan
                     if want in flags:

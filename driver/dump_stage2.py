@@ -6,7 +6,6 @@ reads RAM halted (:func:`driver.core.live_image`). That image is the ``oracle``-
 tests' fixture: copyrighted and gitignored, so it is regenerated, never distributed.
 """
 
-import argparse
 import os
 import sys
 
@@ -69,15 +68,14 @@ def dump(path=IMG, log=print):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", default=IMG)
-    parser.add_argument("--force", action="store_true", help="re-dump if present")
-    args = parser.parse_args(argv)
-    if os.path.exists(args.out) and not args.force:
-        print(f"{args.out} present; --force to regenerate")
-        return 0
-    print(f"wrote {dump(args.out)}")
-    return 0
+    from sentinel.tests import oracle  # noqa: PLC0415
+
+    return oracle.image_main(
+        argv,
+        __doc__.splitlines()[0],
+        lambda path: print(f"wrote {dump(path)}"),
+        "regenerate",
+    )
 
 
 if __name__ == "__main__":

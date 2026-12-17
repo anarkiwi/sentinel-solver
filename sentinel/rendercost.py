@@ -884,11 +884,13 @@ def tile_cycles(tiles, i, s4b, s66, sect, bufs, top, bot, left, right, work):
     return cyc, sect
 
 
+@njit(cache=True)
 def edge_tables():
     """The never-cleared $AD00/$AE00 pair a whole plot_world pass shares."""
     return np.zeros(256, dtype=np.int64), np.zeros(256, dtype=np.int64)
 
 
+@njit(cache=True)
 def tile_workspace():
     """Scratch for the terrain side of one pass: four corners and the $2D6C list."""
     return (
@@ -925,14 +927,6 @@ def fill_pass(tiles, ntiles, s4b, s66, sect0, bufs, top, bot, left, right, work)
 @njit(cache=True)
 def fill_cycles(tiles, ntiles, s4b, s66, sect0, bufs, top, bot):
     """:func:`fill_pass` on fresh scratch."""
-    left = np.zeros(256, dtype=np.int64)
-    right = np.zeros(256, dtype=np.int64)
-    work = (
-        np.zeros((4, 4), dtype=np.int64),
-        np.zeros(4, dtype=np.int64),
-        np.zeros(4, dtype=np.int64),
-        np.zeros(5, dtype=np.int64),
-        np.zeros(R_N, dtype=np.int64),
-        np.zeros(F_N, dtype=np.int64),
-    )
+    left, right = edge_tables()
+    work = tile_workspace()
     return fill_pass(tiles, ntiles, s4b, s66, sect0, bufs, top, bot, left, right, work)

@@ -147,19 +147,20 @@ def stop_mask(comps, lo, hi, slope, ex, ey, zseed, max_steps, edge):
     return np.unpackbits(raw, bitorder="little")[:n].astype(bool)
 
 
+def _to_device(arrays):
+    return tuple(cuda.to_device(np.ascontiguousarray(a)) for a in arrays)
+
+
 @functools.lru_cache(maxsize=4)
 def device_vectors(key):
     """The seven int16 lattice component arrays of grids ``key``, resident on the device."""
-    return tuple(
-        cuda.to_device(np.ascontiguousarray(a)) for a in landtable.vectors(key)
-    )
+    return _to_device(landtable.vectors(key))
 
 
 @functools.lru_cache(maxsize=4)
 def device_components(key):
     """The int32 ``(vx, vy, vz)`` of grids ``key``, resident on the device."""
-    comps = landtable.cached_components(key)
-    return tuple(cuda.to_device(np.ascontiguousarray(a)) for a in comps)
+    return _to_device(landtable.cached_components(key))
 
 
 def _tile_first(idx, tile):

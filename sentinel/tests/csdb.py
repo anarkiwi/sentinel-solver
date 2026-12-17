@@ -5,7 +5,6 @@ vagrant-moses (:func:`sentinel.emu.boot`) to the title's keyboard wait; that mac
 RAM becomes ``out/sentinel_stage2.bin``. Run as ``python -m sentinel.tests.csdb``.
 """
 
-import argparse
 import hashlib
 import os
 import urllib.request
@@ -76,15 +75,7 @@ def write(image, path=oracle.IMG, log=print):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", default=oracle.IMG)
-    parser.add_argument("--force", action="store_true", help="rebuild if present")
-    args = parser.parse_args(argv)
-    if os.path.exists(args.out) and not args.force:
-        print(f"{args.out} present; --force to rebuild")
-        return 0
-    build(args.out)
-    return 0
+    return oracle.image_main(argv, __doc__.splitlines()[0], build, "rebuild")
 
 
 if __name__ == "__main__":

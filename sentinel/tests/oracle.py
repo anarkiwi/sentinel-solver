@@ -14,6 +14,7 @@ distributed, gitignored); oracle-marked tests auto-skip when it is absent
 used to generate the golden fixtures.
 """
 
+import argparse
 import functools
 import os
 from typing import NamedTuple
@@ -25,6 +26,20 @@ from jennings.memory import NativeMemory
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 IMG = os.path.join(_ROOT, "out", "sentinel_stage2.bin")
+
+
+def image_main(argv, description, build, verb):
+    """CLI shared by the image builders: ``build(path)`` unless ``path`` exists (``--force``)."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--out", default=IMG)
+    parser.add_argument("--force", action="store_true", help=f"{verb} if present")
+    args = parser.parse_args(argv)
+    if os.path.exists(args.out) and not args.force:
+        print(f"{args.out} present; --force to {verb}")
+        return 0
+    build(args.out)
+    return 0
+
 
 SEED = 0x33ED  # seed_prnd_from_landscape_number (X=lo, Y=hi)
 RESET = 0x114D  # reset_game_state (the JSR target at $101F/$1034/$1074/$35F4)

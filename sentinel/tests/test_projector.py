@@ -81,11 +81,12 @@ def _drive_rom_view(cpu, mem, state, h_angle, v_angle):
 
 def _build_golden():
     """{ 'ls,h,v': {setup, tiles} } across VIEWS, driven through the real 6502."""
-    out = {}
-    for ls, h, v in VIEWS:
+
+    def record(ls, h, v):
         cpu, mem, state = oracle.generate_machine(ls)
-        out[f"{ls},{h},{v}"] = _drive_rom_view(cpu, mem, state, h, v)
-    return out
+        return _drive_rom_view(cpu, mem, state, h, v)
+
+    return golden.per_view(VIEWS, record)
 
 
 def _replay(state, setup, rec, key):

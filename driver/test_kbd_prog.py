@@ -28,10 +28,10 @@ def _quiet(_msg):
     pass
 
 
-def _toy():
-    """A monitor on a bare machine looping through the frame marker $9630."""
+def _toy(loop=LOOP):
+    """A monitor on a bare machine running ``loop`` through the frame marker $9630."""
     m = Machine(backend="native")
-    m.ram[clock.FRAME_PC - 1 : clock.FRAME_PC - 1 + len(LOOP)] = LOOP
+    m.ram[clock.FRAME_PC - 1 : clock.FRAME_PC - 1 + len(loop)] = loop
     m.reset(clock.FRAME_PC - 1)
     bm = EmuMon(m)
     clock.frames(bm)
@@ -388,11 +388,7 @@ WATCH_LOOP = bytes.fromhex(
 
 
 def test_a_frame_wait_calls_each_watched_pc_without_counting_it_a_frame(monkeypatch):
-    m = Machine(backend="native")
-    m.ram[clock.FRAME_PC - 1 : clock.FRAME_PC - 1 + len(WATCH_LOOP)] = WATCH_LOOP
-    m.reset(clock.FRAME_PC - 1)
-    bm = EmuMon(m)
-    clock.frames(bm)
+    bm = _toy(WATCH_LOOP)
     seen = []
     watch = {(prog.CHECK_EXEC, 0x9633): lambda b: seen.append(b.m.mpu.pc)}
     monkeypatch.setattr(prog, "WATCH", watch)
