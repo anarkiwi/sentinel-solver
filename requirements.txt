@@ -1,5 +1,5 @@
 numpy>=2.5.5
-tqdm>=4.70.1
+tqdm>=4.70.2
 numba>=0.68.1
 jennings>=0.40.0
 dejennings>=0.1.3
