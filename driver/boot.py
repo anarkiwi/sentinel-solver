@@ -5,7 +5,7 @@ so we retry the whole container launch until a connection survives long enough f
 game code to be resident (wait_for_load signature). Returns a connected
 BinMon + the live ViceContainer; the caller closes both."""
 
-import os, sys, time, struct, subprocess
+import os, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -38,35 +38,7 @@ def wait_for_load(bm, log=print):
     return False
 
 
-# Reusable boot snapshot: once the tape has loaded to the title screen we save the full
-# VICE machine state so later runs can resume it instead of re-loading the ~50s tape.
-# Written to the mounted /renders volume (gitignored) so it persists on the host.
 BOOT_VSF_NAME = "boot.vsf"
-# VICE binary-monitor snapshot opcodes (vice.texi): MON_CMD_DUMP saves a .vsf (full
-# CPU+RAM+chip state) to a path inside the emulator process; MON_CMD_UNDUMP restores one.
-SNAP_SAVE_OPCODE = 0x41  # body SR|SD|FL|FN
-SNAP_LOAD_OPCODE = 0x42  # body FL|FN -> response = restored PC (2 bytes LE)
-
-
-def save_snapshot(bm, container_path):
-    """Save a VICE machine snapshot via the monitor (MON_CMD_DUMP $41) to
-    ``container_path`` -- a path INSIDE the emulator, so point it at the mounted
-    /renders volume for it to land on the host. ROMs/disks are omitted (SR=SD=0):
-    RAM+CPU+chip state is all that is needed to resume the title screen."""
-    fn = container_path.encode()
-    bm.call(SNAP_SAVE_OPCODE, struct.pack("<BBB", 0, 0, len(fn)) + fn, timeout=30.0)
-
-
-def load_snapshot(bm, container_path, timeout=30.0):
-    """Restore a VICE machine snapshot via the monitor (MON_CMD_UNDUMP $42) from
-    ``container_path`` (a path INSIDE the emulator). Returns the restored PC, or None.
-    Used to resume a saved code-entry screen and skip the ~50s tape load."""
-    fn = container_path.encode()
-    body = struct.pack("<B", len(fn)) + fn
-    resp = bm.call(SNAP_LOAD_OPCODE, body, timeout=timeout)
-    if resp is not None and len(resp.body) >= 2:
-        return struct.unpack("<H", resp.body[:2])[0]
-    return None
 
 
 def save_boot_snapshot_if_missing(bm, renders, log=print):
@@ -80,118 +52,50 @@ def save_boot_snapshot_if_missing(bm, renders, log=print):
         return None
     log(f"[boot] no {BOOT_VSF_NAME}; saving boot snapshot -> {host}")
     try:
-        save_snapshot(bm, "/renders/" + BOOT_VSF_NAME)
+        bm.save_snapshot("/renders/" + BOOT_VSF_NAME)
         return host
     except Exception as e:
         log(f"[boot] boot snapshot save failed ({type(e).__name__}: {e})")
         return None
 
 
-IMAGE = "anarkiwi/asid-vice:latest"
-HOST_BINMON_PORT = 0  # docker picks a free host port (concurrent runs must not contend for 6502); the driver connects to the container BRIDGE IP, never the host mapping
+def tape_container(tap, renders, log, extra_args=()):
+    """Mount the release and the shared snapshot and recording directory."""
+    os.makedirs(renders, exist_ok=True)
+    container = ViceContainer(
+        autostart="/work/sentinel.tap",
+        mounts=[
+            DiskMount(tap, "/work/sentinel.tap", read_only=True),
+            DiskMount(renders, "/renders", read_only=False),
+        ],
+        warp=True,
+        silent=True,
+        binmon_port=None,
+        extra_args=list(extra_args),
+    )
+    ViceContainer.kill_stale(container.image, log)
+    return container
 
 
-def own_filter():
-    """docker filter selecting only containers THIS process created: ViceContainer
-    auto-names them ``asid-vice-<pid>-<ns>``, so the pid scopes the sweep."""
-    return ["--filter", f"name=^asid-vice-{os.getpid()}-"]
-
-
-def stale_filter():
-    """Teardown scope. Own containers only -- a blanket ``ancestor=`` sweep force-removes
-    a CONCURRENT driver's healthy container. VICE_REAP_ORPHANS=1 opts into reaping every
-    asid-vice container (for a host with no other run in flight)."""
-    if os.environ.get("VICE_REAP_ORPHANS") == "1":
-        return ["--filter", f"ancestor={IMAGE}"]
-    return own_filter()
-
-
-def _owner_dead(pid):
-    """Whether the pid embedded in a container name is gone. A ZOMBIE counts as dead:
-    the observed orphans all had ``<defunct>`` owners still holding their pid slot."""
+def connect(container, log):
+    """Connect over the container bridge or the published host port."""
+    host = os.environ.get("BINMON_HOST") or container.bridge_ip(
+        container.container_id, log
+    )
+    if host:
+        port = container.container_binmon_port
+    else:
+        host, port = container.binmon_address()
+    port = int(os.environ.get("BINMON_PORT", port))
+    log(f"connecting to binmon at {host}:{port}")
+    bm = BinMon(host, port)
+    bm.connect(timeout=20.0, attempts=200, retry_delay=0.5)
     try:
-        with open(f"/proc/{pid}/stat", "rb") as fh:
-            return fh.read().rpartition(b")")[2].split()[0] in (b"Z", b"X")
-    except (OSError, IndexError):
-        return True
-
-
-def orphan_ids(log=print):
-    """Containers whose owning process is gone -- nobody's to reap under
-    :func:`stale_filter`, so they outlive their run at 100% CPU until a human notices
-    (observed: three at once, one an hour old, x64sc spinning under -warp)."""
-    out = subprocess.run(
-        [
-            "docker",
-            "ps",
-            "--no-trunc",
-            "--filter",
-            f"ancestor={IMAGE}",
-            "--format",
-            "{{.ID}} {{.Names}}",
-        ],  # NOT -q: docker silently ignores --format when --quiet is set
-        capture_output=True,
-        text=True,
-        timeout=15,
-    ).stdout.splitlines()
-    ids = []
-    for line in out:
-        parts = line.split()
-        if len(parts) != 2:
-            continue
-        cid, name = parts
-        bits = name.split("-")
-        if len(bits) < 4 or bits[0] != "asid" or not bits[2].isdigit():
-            continue  # not our naming scheme: leave it alone
-        pid = int(bits[2])
-        if pid != os.getpid() and _owner_dead(pid):
-            ids.append(cid)
-            log(f"  orphan {name}: owner pid {pid} is gone")
-    return ids
-
-
-def kill_stale(log=print):
-    """Remove leftover asid-vice containers: this process's own (see
-    :func:`stale_filter`) plus any whose owning process is dead, which is always safe
-    and needs no VICE_REAP_ORPHANS opt-in."""
-    try:
-        ids = subprocess.run(
-            ["docker", "ps", "-aq", *stale_filter()],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        ).stdout.split()
-        ids += [i for i in orphan_ids(log) if i not in ids]
-        if ids:
-            subprocess.run(
-                ["docker", "rm", "-f", *ids], capture_output=True, timeout=30
-            )
-            log(f"  removed {len(ids)} stale container(s)")
-            time.sleep(1.5)  # sleep-ok: docker rm teardown, outside the machine
-    except Exception as e:
-        log(f"  container cleanup warning: {e}")
-
-
-def bridge_ip(container_id, log=print):
-    """The docker bridge IP of a started asid-vice container. Host ``-p`` publishing
-    is not reachable in this environment; the bridge IP is. Returns None on failure."""
-    try:
-        out = subprocess.run(
-            [
-                "docker",
-                "inspect",
-                "-f",
-                "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-                container_id,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        ).stdout.strip()
-        return out or None
-    except Exception as e:  # docker missing / container gone
-        log(f"  bridge-ip lookup failed: {e}")
-        return None
+        bm.exit()
+    except Exception:
+        bm.close()
+        raise
+    return bm
 
 
 def boot_loaded(log=print, record_mount=None):
@@ -204,32 +108,12 @@ def boot_loaded(log=print, record_mount=None):
         )
     renders = record_mount or os.path.join(ROOT, "renders")
     last = None
-    kill_stale()
     for attempt in range(_BOOT_ATTEMPTS):
-        container = ViceContainer(
-            autostart="/work/sentinel.tap",
-            mounts=[
-                DiskMount(TAP, "/work/sentinel.tap", read_only=True),
-                DiskMount(renders, "/renders", read_only=False),
-            ],
-            warp=True,
-            silent=True,
-            binmon_port=HOST_BINMON_PORT,
-        )
+        container = tape_container(TAP, renders, log)
+        bm = None
         try:
             container.start()
-            time.sleep(2)  # sleep-ok: docker bridge IP assignment, no PC exists
-            # host: env override, else container bridge IP (host -p unreachable here), else loopback
-            host = (
-                os.environ.get("BINMON_HOST")
-                or bridge_ip(container.container_id, log)
-                or "127.0.0.1"
-            )
-            port = int(os.environ.get("BINMON_PORT", "6502"))
-            log(f"[boot {attempt}] connecting binmon {host}:{port}")
-            bm = BinMon(host, port)
-            bm.connect(timeout=20.0, attempts=200, retry_delay=0.5)
-            bm.exit()
+            bm = connect(container, log)
             log(f"[boot {attempt}] connected; waiting for tape load ...")
             if wait_for_load(bm, log):
                 # loaded to the title screen: cache a reusable boot snapshot if absent.
@@ -239,7 +123,8 @@ def boot_loaded(log=print, record_mount=None):
         except Exception as e:
             last = e
             log(f"[boot {attempt}] failed: {type(e).__name__}: {e}")
-        # tear down before retry
+        if bm is not None:
+            bm.close()
         try:
             container.stop()
         except Exception:

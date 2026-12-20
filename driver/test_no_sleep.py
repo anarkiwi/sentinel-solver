@@ -28,10 +28,7 @@ MARKER = "sleep-ok:"
 # Every wall-clock wait allowed to remain, as (module, reason); matched EXACTLY, so a new one is a deliberate, reviewable act rather than a one-word bypass.
 PINNED = {
     ("driver/boot.py", "tape-loader poll interval, no game code resident"),
-    ("driver/boot.py", "docker rm teardown, outside the machine"),
-    ("driver/boot.py", "docker bridge IP assignment, no PC exists"),
     ("driver/boot.py", "container relaunch backoff, no machine to poll"),
-    ("driver/core.py", "docker bridge IP assignment, no PC exists"),
     ("driver/core.py", "VICE AVI encoder start, not the CPU"),
     ("driver/core.py", "VICE AVI muxer drain, not the CPU"),
     ("driver/core.py", "VICE AVI index flush, not the CPU"),

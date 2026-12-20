@@ -292,7 +292,7 @@ class KbdDriver:
                 presses = [(*_k(key), 1) for key in keys]
                 try:
                     self.bm.keymatrix_set(presses)
-                    prog._wait(
+                    prog.wait(
                         self.bm, commit_pc, 1.5, (self.PC_CY_CLAMP, self.PC_REDRAW)
                     )
                     self.bm.advance_instructions(1)  # execute the last STA

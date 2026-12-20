@@ -38,9 +38,7 @@ def machine_key(bm):
         hashlib.blake2b(bytes(m.ram), digest_size=16).digest(),
         m.cycle,
         (mpu.a, mpu.x, mpu.y, mpu.pc, mpu.sp, mpu.p),
-        bm._owed,
-        bm._parked,
-        bm._tap,
+        *bm.execution_state(),
     )
 
 

@@ -6,6 +6,7 @@ the container/AVI lifecycle and hands a :class:`GameSession` to a play loop, whi
 :mod:`driver.kbd_prog` programs built on the :mod:`driver.kbd_aim` key primitives.
 """
 
+from contextlib import closing
 import os
 import sys
 import time
@@ -13,7 +14,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from vice_driver import BinMon, DiskMount, ViceContainer, keys
+from vice_driver import keys
 from vice_driver.binmon import TAP_MODE_FIXED
 from sentinel import memmap as mm
 from driver import boot, clock, crt as crt_mod
@@ -125,7 +126,7 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
     if snapshot_container and snapshot_host and os.path.exists(snapshot_host):
         try:
             log(f"restoring VICE snapshot {snapshot_host} (skipping tape boot)")
-            robust(bm, log, lambda: boot.load_snapshot(bm, snapshot_container))
+            robust(bm, log, lambda: bm.load_snapshot(snapshot_container))
             # no bare exit(): a free-running resume lasts host-timed frames; run_frames is exact
             bm.auto_resume = False
             clock.run_frames(bm, 50)
@@ -145,7 +146,7 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
         if snapshot_container and snapshot_host:
             log(f"saving VICE snapshot -> {snapshot_host} (reuse to skip next boot)")
             try:
-                robust(bm, log, lambda: boot.save_snapshot(bm, snapshot_container))
+                robust(bm, log, lambda: bm.save_snapshot(snapshot_container))
             except Exception as e:
                 log(f"  snapshot save failed ({e}); continuing without it")
     # from here every advance is an explicit run_frames: a free-running command is host-timed
@@ -199,10 +200,6 @@ def _enter_play(bm, tap, log):
     raise RuntimeError("landscape entry: play never started ($0CE4 bit7 held set)")
 
 
-# container / connection: the one home for the asid-vice plumbing the runners share.
-bridge_ip = boot.bridge_ip  # single implementation lives in driver.boot
-
-
 class GameSession:
     """A booted, in-play asid-vice game handed to the plan runner: the live BinMon,
     the entered landscape, the entry-match check, the record start time and the AVI
@@ -247,45 +244,12 @@ def boot_and_play(
 
     boot_tries = 8
     for boot_try in range(boot_tries):
-        boot.kill_stale(log)
-        container = ViceContainer(
-            autostart="/work/sentinel.tap",
-            mounts=[
-                DiskMount(tap, "/work/sentinel.tap", read_only=True),
-                DiskMount(renders_host, "/renders", read_only=False),
-            ],
-            warp=True,
-            silent=True,
-            binmon_port=boot.HOST_BINMON_PORT,
-            extra_args=crt_mod.ARGS if crt else [],
+        container = boot.tape_container(
+            tap, renders_host, log, crt_mod.ARGS if crt else ()
         )
         t_start = time.time()
         try:
-            with container:
-                # host -p publishing is unreachable: use the bridge IP (BINMON_HOST overrides)
-                time.sleep(2)  # sleep-ok: docker bridge IP assignment, no PC exists
-                bm_host = os.environ.get("BINMON_HOST") or bridge_ip(
-                    container.container_id, log
-                )
-                if not bm_host:
-                    log(
-                        "  could not determine container bridge IP; falling back to 127.0.0.1"
-                    )
-                    bm_host = "127.0.0.1"
-                bm_port = int(os.environ.get("BINMON_PORT", "6502"))
-                log(f"  connecting to binmon at {bm_host}:{bm_port} (bridge IP)")
-                bm = BinMon(bm_host, bm_port)
-                try:
-                    bm.connect(timeout=20.0, attempts=200, retry_delay=0.5)
-                except (ConnectionError, OSError, TimeoutError) as e:
-                    log(
-                        f"  connect to {bm_host}:{bm_port} failed ({type(e).__name__}: {e})"
-                        f" -- is the port reachable from this network namespace? "
-                        f"set BINMON_HOST to the container bridge IP."
-                    )
-                    raise
-                bm.exit()
-
+            with container, closing(boot.connect(container, log)) as bm:
                 # navigate restores or saves the code-entry snapshot on the /renders volume
                 navigate(
                     bm,
@@ -306,7 +270,7 @@ def boot_and_play(
                     log(f"-- starting AVI recording -> {video_host} --")
                     try:
                         if crt:
-                            crt_mod.start(bm, f"/renders/{video_name}")
+                            bm.video_record_rendered(f"/renders/{video_name}")
                         else:
                             bm.video_record(f"/renders/{video_name}")
                     except Exception as e:
@@ -332,7 +296,6 @@ def boot_and_play(
                     except Exception as e:
                         log(f"  video_stop failed: {e}")
                     result["wall_seconds"] = round(time.time() - t_start, 1)
-                    bm.close()
             return result
         except Exception as e:
             import traceback

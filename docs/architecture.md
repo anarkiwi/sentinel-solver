@@ -321,7 +321,7 @@ a memory or PC predicate rather than a host clock.
 
 | stage | function | ends when | on failure |
 |---|---|---|---|
-| container launch | `boot.boot_loaded` | `BinMon` connected to the container's bridge IP | relaunch (tape timing under warp can JAM the 6502) |
+| container launch | `boot.tape_container`, `boot.connect` | `BinMon` connected via the bridge or Docker’s published port | relaunch (tape timing under warp can JAM the 6502) |
 | tape load | `boot.wait_for_load` | `SIG_BYTES A5 0B 85` readable at `SIG_ADDR $35A4` | retry the whole container, up to `attempts` |
 | snapshot | `save_boot_snapshot_if_missing` | `boot.vsf` written via `MON_CMD_DUMP` `0x41` | — |
 | title → code entry | `core.navigate` | three `SPACE` taps, then `CODE_PATCHES` applied at `$14DF`/`$2565`/`$2570` | — |
@@ -330,7 +330,10 @@ a memory or PC predicate rather than a host clock.
 | preview → play | `core._enter_play` leg 2, `_in_play` | `$0CE4` bit7 released | `RuntimeError`: play never started |
 | play | `core.boot_and_play` / `GameSession` | the run ends; AVI finalized in a `finally` | — |
 
-`vice_code_entry.vsf` is restored when present, skipping the tape boot entirely.
+The driver uses `vice_driver.BinMon` to save and restore `vice_code_entry.vsf`.
+Set `BINMON_HOST` and `BINMON_PORT` to override connection discovery.
+`ViceContainer.kill_stale` scopes cleanup to labelled containers for the same
+image, host boot and PID namespace owned by this process or a dead process.
 
 ### The emulated game (`sentinel/emu.py`, `driver/emu.py`)
 
@@ -343,9 +346,13 @@ BASIC's keyboard buffer, holds SPACE through its intro until the loader jumps to
 checks `verify_entry` object for object. Both are cached templates handed out as
 `clone()`s. `python -m driver.play_player 335 --emu` builds the `GameSession` from
 `emu.enter` and plays the [search player](players.md) on it; `sentinel.tests.csdb` builds
-the oracle image from `emu.boot()`.
+the oracle image from `emu.boot()`. The release digest is verified before
+`vagrant_moses.media.read_disk` extracts the single complete PRG. Render tests
+collect the plot breakpoints locally and pass the trace columns to
+`jennings.profile.TraceProfile` for PC counts and inclusive call costs.
 
-`EmuMon` answers exactly the BinMon calls the driver makes. Its rules are VICE's
+`driver.emu.EmuMon` configures `vagrant_moses.monitor.EmuMon` with the same
+`$9630` marker that `vagrant_moses.driver.FrameClock` counts. It follows VICE
 (`6510dtvcore.c` `DO_INTERRUPT`, `mon_breakpoint.c`, asid-vice's keymatrix core):
 
 | call | semantics |
@@ -393,7 +400,7 @@ Every primitive above, and a whole move, is compiled to one vagrant-moses driver
 interactive driver's exact semantics: the same keys, PCs, retry bounds, stop points and
 frames. `kbd_prog.Compiler` holds one compiler method per `kbd_aim` primitive.
 
-A `Prog` is the vagrant-moses op set plus one extension, the timed wait `run(pc, seconds,
+`driver.prog` binds `vagrant_moses.driver.Driver` to the game clock. Its `Prog` adds the timed wait `run(pc, seconds,
 stops)` (`run_until_pc` with its timeout, ending early before any of `stops`); a wait that
 times out halts the program with `HALT_RAISE`. Three entry points execute the same `Prog`:
 
@@ -430,9 +437,8 @@ full aim (the ray is assumed to land; the facts tell whether it did); a refusal 
 `kill_player`'s `STA $0C4E`), `$217D` (past the toll underflow's `STA $0CDE`) and `$219B`
 (past the win's `STA $0CDE`) and end the move (`H_DIED`, or the win), so a death never
 runs a wait into its hang guard. Interpreted, a guarded wait is one resume over the wait's
-own stop checkpoint and the guard pcs' (`prog.wait_any`: `EmuMon.wait_for_checkpoints`, or
-the binmon event stream on VICE), so on VICE too a guard stop returns at once instead of
-waiting out the host timeout. `move_facts` decodes `status`, `energy`, `slot`, `z`, `z_frac`,
+own stop checkpoint and the guard PCs. Both monitors expose `wait_for_checkpoints`
+so a guard hit returns immediately. `move_facts` decodes `status`, `energy`, `slot`, `z`, `z_frac`,
 `enemies` (sentries and Sentinel left), `alive` (`$0C4E` and `$0CE5` bit7 clear), `won`
 (`$0CDE` bit6) and `frames`.
 
