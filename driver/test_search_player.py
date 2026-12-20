@@ -351,9 +351,10 @@ def test_a_best_case_reads_the_move():
 
 
 @oracle
-def test_bound_first_beams_equal_the_beams_of_forking_every_child():
+def test_bound_first_beams_equal_the_beams_of_forking_every_child(monkeypatch):
     from driver.play_player import emu_session
 
+    monkeypatch.setattr(sp, "CPUS", 1)
     beams = []
     for check in (True, False):
         player = sp.SearchPlayer(
