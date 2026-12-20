@@ -9,7 +9,7 @@ import hashlib
 import os
 import urllib.request
 
-from d64 import DiskImage
+from vagrant_moses.media import TYPE_PRG, read_disk
 
 from sentinel.tests import oracle
 
@@ -47,14 +47,15 @@ def fetch(url=D64_URL, path=D64, sha256=D64_SHA256, log=print):
     return data
 
 
-def prg(path=D64):
-    """The disk's one PRG file, load address first."""
-    with DiskImage(path) as image:
-        files = [e for e in image.iterdir() if e.entry.file_type == "PRG"]
-        if len(files) != 1:
-            raise RuntimeError(f"{path}: {len(files)} PRG files, want 1")
-        with files[0].open() as f:
-            return f.read()
+def prg(data):
+    """Extract the single complete program including its load address."""
+    programs = [item for item in read_disk(data) if item.ftype == TYPE_PRG]
+    if len(programs) != 1:
+        raise RuntimeError(f"{len(programs)} PRG files, want 1")
+    program = programs[0]
+    if program.error:
+        raise RuntimeError(f"{program.name}: {program.error}")
+    return program.data
 
 
 def build(path=oracle.IMG, log=print):

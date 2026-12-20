@@ -83,7 +83,7 @@ program is also `prog.interpret`ed on VICE and its `move_facts` compared with th
 (`live_audit`, the entry as move 0). The first disagreement is logged, recorded as
 `divergence` and ends the run; a win counts only with VICE's own `$0CDE` bit 6
 (`landscape_done`). Every wait in a program is for a ROM pc and is bounded in emulated time on
-both backends (PAL cycles natively, `$9630` frames on VICE, `prog._wait_frames`), so a bound
+both backends (PAL cycles natively, `$9630` frames on VICE, `vagrant_moses.driver.Driver.wait_frames`), so a bound
 that runs out is a hang and raises; nothing branches on one. A divergence records where the
 two programs' output records first part (`kbd_prog.first_difference`). The run's JSON is
 `out/play_player_NNNN_search.json`, the AVI `renders/player_lsN_search.avi`

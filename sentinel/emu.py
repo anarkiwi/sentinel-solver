@@ -31,12 +31,11 @@ def _quiet(_msg):
 def _title():
     from driver.emu import EmuMon
 
-    csdb.fetch(log=_quiet)
+    program = csdb.prg(csdb.fetch(log=_quiet))
     m = Machine(roms=roms.load_roms(ROMS))
     m.reset(m[0xFFFC] | m[0xFFFD] << 8)
     bm = EmuMon(m)
     bm.run_until_pc(READY, timeout=BOOT_TIMEOUT)
-    program = csdb.prg()
     load = program[0] | program[1] << 8
     end = load + len(program) - 2
     m.ram[load:end] = program[2:]

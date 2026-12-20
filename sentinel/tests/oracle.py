@@ -17,12 +17,11 @@ used to generate the golden fixtures.
 import argparse
 import functools
 import os
-from typing import NamedTuple
 
-import numba
 import numpy as np
 from jennings.devices.mpu6502 import Breakpoints, NativeMPU
 from jennings.memory import NativeMemory
+from jennings.profile import TraceProfile
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 IMG = os.path.join(_ROOT, "out", "sentinel_stage2.bin")
@@ -212,56 +211,6 @@ def cycles(cpu, mem, addr, a=0, x=0, y=0):
     return cpu.processorCycles - c0
 
 
-class Trace(NamedTuple):
-    """Every instruction of a run: ``pc``/``cycles`` at its start, stack pointer after it,
-    ``sp0`` the SP before the first and ``end`` the cycle count after the last."""
-
-    pc: np.ndarray
-    cycles: np.ndarray
-    sp: np.ndarray
-    sp0: int
-    end: int
-
-    @property
-    def cycles_after(self):
-        return np.append(self.cycles[1:], np.uint64(self.end))
-
-    def hits(self):
-        """Executions per PC, indexed by address."""
-        return np.bincount(self.pc, minlength=0x10000)
-
-    def subtree(self, entries):
-        """(cycles, entries) of the call-trees entered at any PC in ``entries``."""
-        mark = np.zeros(0x10000, np.bool_)
-        mark[list(entries)] = True
-        cyc = self.cycles.astype(np.int64, copy=False)
-        return _subtree(self.pc, cyc, self.sp, self.sp0, int(self.end), mark)
-
-
-@numba.njit(cache=True)
-def _subtree(pc, cyc, sp, sp0, end, mark):
-    """A call-tree opens at a marked PC (not already inside one) with the SP it saw,
-    and closes after the instruction that lifts SP above that; its cycles run from
-    the opening instruction's start to the closing one's end."""
-    total = 0
-    count = 0
-    inside = -1
-    c0 = 0
-    n = len(pc)
-    before = sp0
-    for i in range(n):
-        if inside < 0 and mark[pc[i]]:
-            inside, c0 = before, cyc[i]
-            count += 1
-        before = sp[i]
-        if 0 <= inside < before:
-            total += (cyc[i + 1] if i + 1 < n else end) - c0
-            inside = -1
-    if inside >= 0:
-        total += end - c0
-    return total, count
-
-
 PLOT_BREAKS = Breakpoints(execute=[RET, 0x2A24])
 
 
@@ -285,7 +234,7 @@ def trace_plot(cpu, mem, entry):
         cpu.step()
         stack.append(np.array([cpu.sp], dtype=np.uint8))
     return (
-        Trace(
+        TraceProfile(
             np.concatenate(pcs),
             np.concatenate(cycles_at),
             np.concatenate(stack),

@@ -77,3 +77,31 @@ def test_invalid_image_cannot_replace_the_cached_game(tmp_path):
     with pytest.raises(ValueError):
         csdb.write(bytes(0x10000), str(path))
     assert path.read_bytes() == b"kept"
+
+
+@needs_d64
+def test_release_program_includes_load_address():
+    assert csdb._sha256(csdb.prg(csdb.fetch())) == (
+        "9b381e8c15a9299b73fc7bc9ff23ed5eb049e236bb236e510b94ab427da63c8a"
+    )
+
+
+def test_program_requires_one_intact_prg():
+    from vagrant_moses import media
+
+    geometry = next(g for g in media.GEOMETRIES if g.name == "d64")
+    disk = media.format(geometry, "TEST", "01")
+    media.write_file(disk, "NOTES", b"text", ftype="SEQ")
+    with pytest.raises(RuntimeError, match="0 PRG"):
+        csdb.prg(disk)
+    data = b"\x01\x08" + bytes(range(256))
+    media.write_file(disk, "GAME", data)
+    assert csdb.prg(disk) == data
+    entry = media.read_directory(disk).entries[-1]
+    broken = disk.copy()
+    broken[geometry.offset(entry.track, entry.sector)] = 0xFF
+    with pytest.raises(RuntimeError, match="GAME:"):
+        csdb.prg(broken)
+    media.write_file(disk, "SECOND", data)
+    with pytest.raises(RuntimeError, match="2 PRG"):
+        csdb.prg(disk)
