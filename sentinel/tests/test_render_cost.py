@@ -5,14 +5,13 @@ examination count under play conditions (no ROM bytes); the projector must repro
 examination count exactly and the frame cost within tolerance.
 """
 
-import json
 import os
 
 import pytest
 
 import numpy as np
 
-from sentinel import landscape, objmodel, projector, rendercost
+from sentinel import objmodel, projector, rendercost
 from sentinel.tests import oracle
 from sentinel.tests import golden
 
@@ -46,19 +45,12 @@ def _measure_plot_world(cpu, mem, h_angle, v_angle):
     mem[0x006E] = player
     mem[0x09C0 + player] = h_angle  # objects_h_angle
     mem[0x0140 + player] = v_angle  # objects_v_angle
-    filled = [0]
-
-    def plot_tile(c):  # $2A24 plot_tile, byte not hidden
-        filled[0] += mem[0x0180 + c.x] != 0
-
-    oracle.enter(cpu, mem, oracle.PLOT_WORLD)
     c0 = cpu.processorCycles
-    tr = oracle.run_traced(cpu, {0x2A24: plot_tile})
+    tr, n_filled = oracle.trace_plot(cpu, mem, oracle.PLOT_WORLD)
     total = int(tr.end) - c0
     hits = tr.hits().tolist()
     examine_cycles, n_examine = tr.subtree({0x283D})  # either branch of $2840
     object_cycles = tr.subtree({0x21AE})[0]  # plot_stack_of_objects
-    n_filled = filled[0]
     examine_cycles += 6 * n_examine  # the JSR the caller pays, which the model charges
     return {
         "cycles": total,
@@ -110,7 +102,7 @@ def _build_golden():
 def _check(data):
     for key, rec in data.items():
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         tiles, n_examine, exam_cycles = projector.project_scene(state, h, v)[:3]
         assert n_examine == rec["n_examine"], f"{key} examines {n_examine} != {rec}"
         assert len(tiles) == rec["n_filled"], f"{key} plots {len(tiles)} != {rec}"
@@ -126,25 +118,19 @@ def _check(data):
 
 
 @pytest.mark.oracle
-def test_regenerate_render_cost_golden():
-    """Cycle-count plot_world across VIEWS on the oracle, dump the golden, and confirm the
-    projector matches the exact examination count and frame cost."""
-    data = _build_golden()
-    golden.dump(GOLDEN, data)
-    _check(data)
+def test_render_cost_fixture_matches_rom():
+    assert _build_golden() == golden.load(GOLDEN)
 
 
 def test_render_cost_matches_golden():
-    with open(GOLDEN) as f:
-        data = json.load(f)
+    data = golden.load(GOLDEN)
     assert data
     _check(data)
 
 
 def test_examine_count_is_scene_dependent():
     """Exactness is pinned by ``_check``; this pins that the count actually varies."""
-    with open(GOLDEN) as f:
-        data = json.load(f)
+    data = golden.load(GOLDEN)
     assert len({rec["n_examine"] for rec in data.values()}) > 5
 
 
@@ -152,12 +138,11 @@ def test_object_base_never_overshoots_and_is_present():
     """The plot_object base-floor term (c) stays at or under the exact per-view
     object_fill_cycles (never overshoots, since object span_fill is unmodelled) and is
     non-zero on the object-bearing views."""
-    with open(GOLDEN) as f:
-        data = json.load(f)
+    data = golden.load(GOLDEN)
     seen_object_view = False
     for key, rec in data.items():
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         tiles = projector.project_scene(state, h, v)[0]
         base = projector._inview_object_base(state, tiles)
         assert base <= rec["object_fill_cycles"] + 1  # floor, never overshoots
@@ -200,9 +185,9 @@ def test_offband_tiles_still_cost_their_prepare_polygon_calls():
     runs prepare_polygon per section; views exist where EVERY plotted tile is off-band
     and the 6502 spends 100k+ cycles, so the fill model must price them above zero."""
     zero_area = []
-    for key, rec in sorted(json.load(open(GOLDEN)).items()):
+    for key, rec in sorted(golden.load(GOLDEN).items()):
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         tiles = projector.project_scene(state, h, v)[0]
         if not tiles or any(t["h"] for t in tiles):
             continue
@@ -222,9 +207,9 @@ def test_fill_model_tracks_the_measured_terrain_fill():
     object_fill_cycles are part of the claim, so the $21AE emulation -- and with it the
     model geometry out of the game image -- has to be there to make it."""
     ratios = []
-    for key, rec in sorted(json.load(open(GOLDEN)).items()):
+    for key, rec in sorted(golden.load(GOLDEN).items()):
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         want = rec["terrain_fill_cycles"]
         if want < 20_000:  # a view with almost no fill has no ratio worth pinning
             continue
@@ -240,9 +225,9 @@ def test_fill_model_tracks_the_measured_terrain_fill():
 def test_fill_model_numba_twin_matches_python():
     """rendercost is one source: the compiled kernel and ``py_func`` must agree."""
     seen = 0
-    for key in sorted(json.load(open(GOLDEN))):
+    for key in sorted(golden.load(GOLDEN)):
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         setup = projector._setup(state, h, v, state.player)
         fill = projector.project_scene(state, h, v)[3]
         bufs, sect = rendercost.buffers(projector.PLAY_MODE)
@@ -265,9 +250,9 @@ def test_the_walk_around_the_examines_is_priced():
     """$26DE/$27D7/$295D are 0.6-3.0% of a pass, one-signed if unpriced; the model
     charges them off their own branches, so the term is non-zero and scene-dependent."""
     walks = []
-    for key in sorted(json.load(open(GOLDEN))):
+    for key in sorted(golden.load(GOLDEN)):
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         walk = projector.project_scene(state, h, v)[4]
         assert walk > 0, key
         walks.append(walk)
@@ -329,10 +314,10 @@ def test_fill_geometry_matches_the_rom_loop_counts():
     vertex angle ([5](../../docs/open_items.md)), not the fill.
     """
     exact = 0
-    for key, rec in sorted(json.load(open(GOLDEN)).items()):
+    for key, rec in sorted(golden.load(GOLDEN).items()):
         ls, h, v = (int(x) for x in key.split(","))
         want = rec["geometry"]
-        got = _geometry(landscape.generate(ls), h, v)
+        got = _geometry(golden.board(ls), h, v)
         exact += got == want
         for name, w in want.items():
             assert abs(got[name] - w) <= max(
@@ -348,7 +333,7 @@ def test_occlusion_table_is_byte_exact():
     for ls in _OCCLUSION_LANDSCAPES:
         cpu, mem, _ = oracle.generate_machine(ls)
         ref = _rom_occlusion(cpu, mem)
-        got = projector.occlusion_visible(landscape.generate(ls))
+        got = projector.occlusion_visible(golden.board(ls))
         mism = [(x, y) for y in range(32) for x in range(32) if ref[y][x] != got[y][x]]
         assert not mism, f"landscape {ls}: {len(mism)} occlusion mismatches {mism[:8]}"
 
@@ -356,7 +341,7 @@ def test_occlusion_table_is_byte_exact():
 def test_occlusion_is_view_independent_and_hides_tiles():
     """$245B depends only on observer position, not view angle; and it hides a real
     fraction of tiles on a sloped board (the terrain-fill occlusion gate)."""
-    state = landscape.generate(0)
+    state = golden.board(0)
     vis = projector.occlusion_visible(state)
     hidden = sum(1 for row in vis for cell in row if not cell)
     assert hidden > 32  # the far/edge rows plus terrain-occluded tiles are hidden

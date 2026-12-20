@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 from sentinel import actions, memmap as mm, moves as bp
-from sentinel.game import Game
 from sentinel.terrain import set_tile_byte
 from sentinel.views import _Views
 
@@ -59,13 +58,12 @@ def test_the_objective_ranks_won_enemies_sooner_home_unseen_eye_then_energy():
     assert live[got].tolist() == [3, 6, 5, 4, 2, 0]
 
 
-def _moves(st, branch=2, landed=None):
-    landed = _Views(st).landed() if landed is None else landed
+def _moves(st, landed, branch=2):
     return bp.moves(bp.Board.of_states([st]), landed[None], branch)
 
 
-def test_board_columns_match_the_state():
-    st = Game.typed(335).state
+def test_board_columns_match_the_state(new_game):
+    st = new_game(335).state
     board = bp.Board.of_states([st])
     assert board.player[0] == st.player and board.energy[0] == st.energy
     assert board.eye[0] == st.eye_z()
@@ -83,10 +81,10 @@ def _robot_eye(st, tile, boulders):
     return twin.eye_z(slot)
 
 
-def test_each_class_is_capped_by_branch_and_one_wait_stands_on_the_player():
-    st = Game.typed(42).state
+def test_each_class_is_capped_by_branch_and_one_wait_stands_on_the_player(new_game):
+    st = new_game(42).state
     landed = _Views(st).landed()
-    got = _moves(st, landed=landed)
+    got = _moves(st, landed)
     kind, tile, k = got["kind"], got["tile"], got["k"]
     assert (kind == bp.WAIT).sum() == 1 and (got["parent"] == 0).all()
     assert (np.bincount(kind, minlength=5)[:3] <= 2).all()
@@ -98,21 +96,24 @@ def test_each_class_is_capped_by_branch_and_one_wait_stands_on_the_player():
     here = st.player_xy()[0] * mm.N + st.player_xy()[1]
     assert tile[kind == bp.WAIT][0] == here and here not in tile[kind < bp.WAIT]
     assert all(landed[t // mm.N, t % mm.N] for t in tile[kind == bp.ABSORB])
-    assert _moves(st, 0)["kind"].tolist() == [bp.WAIT, bp.RELOCATE]
+    assert _moves(st, landed, 0)["kind"].tolist() == [bp.WAIT, bp.RELOCATE]
 
 
-def test_a_relocation_needs_the_toll_and_nothing_else_while_the_sentinel_stands():
-    st = Game.typed(42).state
+def test_a_relocation_needs_the_toll_and_nothing_else_while_the_sentinel_stands(
+    new_game,
+):
+    st = new_game(42).state
     nothing = np.zeros((mm.N, mm.N), dtype=bool)
-    assert (_moves(st)["kind"] == bp.RELOCATE).sum() == 1
-    assert (_moves(st, landed=nothing)["kind"] == bp.RELOCATE).sum() == 1
+    assert (_moves(st, ~nothing)["kind"] == bp.RELOCATE).sum() == 1
+    assert (_moves(st, nothing)["kind"] == bp.RELOCATE).sum() == 1
     st.energy = bp.ROBOT_E - 1
-    assert not (_moves(st)["kind"] == bp.RELOCATE).any()
+    assert not (_moves(st, nothing)["kind"] == bp.RELOCATE).any()
 
 
-def _finished(code):
-    """Landscape ``code`` with the Sentinel absorbed off its platform."""
-    st = Game.typed(code).state
+@pytest.fixture
+def finished(new_game):
+    """Landscape zero with the Sentinel absorbed off its platform."""
+    st = new_game().state
     flags = st.obj_flags[actions.SENTINEL_SLOT]
     set_tile_byte(st, *st.platform_xy, mm.OBJECT_TILE | (flags & 0x3F))
     st.obj_flags[actions.SENTINEL_SLOT] = 0x80
@@ -120,27 +121,33 @@ def _finished(code):
     return st
 
 
-def test_with_the_sentinel_gone_nothing_is_absorbed_and_the_platform_takes_a_hop():
-    st = _finished(0)
+def test_with_the_sentinel_gone_nothing_is_absorbed_and_the_platform_takes_a_hop(
+    finished,
+):
+    st = finished
     st.obj_z_height[st.player] = 15
     plat = st.platform_xy[0] * mm.N + st.platform_xy[1]
-    got = _moves(st, 1, np.ones((mm.N, mm.N), dtype=bool))
+    got = _moves(st, np.ones((mm.N, mm.N), dtype=bool), 1)
     hop = got["kind"] == bp.HOP
     assert list(zip(got["tile"][hop].tolist(), got["k"][hop].tolist())) == [(plat, 0)]
     assert not (got["kind"] == bp.ABSORB).any()
     assert not (got["kind"] == bp.RELOCATE).any()
 
 
-def test_with_the_sentinel_gone_the_relocation_is_offered_only_from_the_platform():
-    st = _finished(0)
+def test_with_the_sentinel_gone_the_relocation_is_offered_only_from_the_platform(
+    finished,
+):
+    st = finished
     me = st.player
     st.obj_x[me], st.obj_y[me] = st.platform_xy
-    assert (_moves(st)["kind"] == bp.RELOCATE).sum() == 1
+    assert (
+        _moves(st, np.zeros((mm.N, mm.N), dtype=bool))["kind"] == bp.RELOCATE
+    ).sum() == 1
 
 
 @pytest.mark.parametrize("number", [42, 335])
-def test_each_aimed_move_takes_the_view_its_board_lookup_gives(number):
-    st = Game.typed(number).state
+def test_each_aimed_move_takes_the_view_its_board_lookup_gives(new_game, number):
+    st = new_game(number).state
     mems = np.frombuffer(st.mem, dtype=np.uint8)[None]
     cols = bp.views([st], mems, bp.Board.of_states([st]), 2)
     views = _Views(st)
@@ -157,8 +164,8 @@ def test_each_aimed_move_takes_the_view_its_board_lookup_gives(number):
         )
 
 
-def test_a_hops_later_actions_aim_at_the_stack_from_the_previous_facing():
-    st = Game.typed(42).state
+def test_a_hops_later_actions_aim_at_the_stack_from_the_previous_facing(new_game):
+    st = new_game(42).state
     mems = np.frombuffer(st.mem, dtype=np.uint8)[None]
     cols = bp.views([st], mems, bp.Board.of_states([st]), 3)
     steps = bp.action_views([st], cols)

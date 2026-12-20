@@ -30,7 +30,12 @@ class Game:
         :func:`sentinel.landscape.seed_for`) in the at-entry state: enemies frozen
         until the player's first action ($0CE5 bit7, skipped at $3682; cleared by the
         action dispatch $12E1).  Callers naming a landscape want :meth:`typed`."""
-        game = cls(landscape.generate(prnd_seed))
+        return cls.at_entry(landscape.generate(prnd_seed))
+
+    @classmethod
+    def at_entry(cls, state):
+        """Apply the ROM's entry scalars to a freshly generated state in place."""
+        game = cls(state)
         game.state.mem[mm.CURSOR] = 7
         game.state.mem[mm.COOLDOWN_GATE] = 0
         game.state.mem[mm.PLAYER_NOT_ACTED] = 0x80

@@ -1,7 +1,7 @@
 """The game's RAM layout -- the one source of truth for every address and the
 interleaved tile-index formula.
 
-The simulator keeps its whole state in a 64 KB ``bytearray`` addressed exactly
+The simulator keeps its whole state in a ``bytearray`` addressed exactly
 like the C64's RAM, so these constants are shared by terrain, LOS, actions,
 enemies and the landscape generator alike.  Each address is annotated with the
 routine that reads or writes it.
@@ -9,7 +9,7 @@ routine that reads or writes it.
 
 N = 32  # the board is 32x32 tiles
 NUM_SLOTS = 64  # the object arrays are 64 entries each
-MEM_SIZE = 0x10000  # full 64 KB address space
+MEM_SIZE = 0x10000  # full address space
 
 # ---- scalars --------------------------------------------------------------
 OBJECT_EXPOSURE = 0x0014  # $0014: enemy can-see exposure ($80 base/full, $40 head only)
@@ -145,6 +145,11 @@ CAMERA_REF_LO = 0x001F  # $1FD0 the camera's half column, zeroed again at $2003
 # A tiles_table byte >= OBJECT_TILE holds an object index in its low 6 bits;
 # below it the byte is (height<<4)|slope terrain.
 OBJECT_TILE = 0xC0
+
+
+def tile_address(x, y):
+    """ROM $2BA8 address for scalar or array coordinates, wrapping at the board edge."""
+    return TILES_TABLE + ((x & 3) << 8) + ((x << 3) & 0xE0) + (y & 0x1F)
 
 
 def tidx(x, y):

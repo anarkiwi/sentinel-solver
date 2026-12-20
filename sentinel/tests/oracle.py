@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import numba
 import numpy as np
-from jennings.devices.mpu6502 import NativeMPU
+from jennings.devices.mpu6502 import Breakpoints, NativeMPU
 from jennings.memory import NativeMemory
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -157,6 +157,7 @@ def machine_from_image(src):
 
 
 RET = 0xFFF0  # the guard every harness call returns to
+RETURN_BREAK = Breakpoints(execute=[RET])
 MAX_CYCLES = 320_000_000  # runaway cap for one call
 
 
@@ -182,7 +183,7 @@ def call(cpu, mem, addr, a=0, x=0, y=0, maxins=None, state=None, stop_pc=None):
     ``stop_pc``, or (given ``state``) the keyboard is scanned or the render buffer
     written. ``maxins`` caps the instruction count exactly. Returns instructions run."""
     enter(cpu, mem, addr, a, x, y)
-    stops = [RET] if stop_pc is None else [RET, stop_pc]
+    breaks = RETURN_BREAK if stop_pc is None else Breakpoints(execute=[RET, stop_pc])
     s0 = cpu.steps
     cpu.halt = state is not None
     if cpu.halt:
@@ -190,12 +191,12 @@ def call(cpu, mem, addr, a=0, x=0, y=0, maxins=None, state=None, stop_pc=None):
             on_write=cpu.on_buffer_write, writes=range(0xE000, 0x10000)
         )
     try:
-        if maxins is None:
-            cpu.run_until(max_cycles=MAX_CYCLES, stop_pcs=stops)
-        else:
-            stop_set = set(stops)
-            while cpu.steps - s0 < maxins and cpu.pc not in stop_set and not cpu.stop:
-                cpu.step()
+        if maxins is None or maxins > 0:
+            cpu.run_until(
+                max_cycles=MAX_CYCLES if maxins is None else None,
+                breaks=breaks,
+                max_steps=maxins,
+            )
     finally:
         cpu.halt = False
         cpu.memory.observe_data_access(None, None)
@@ -206,22 +207,18 @@ def cycles(cpu, mem, addr, a=0, x=0, y=0):
     """Run ``addr`` to its return and give its CPU-cycle cost (watches never stop it)."""
     enter(cpu, mem, addr, a, x, y)
     c0 = cpu.processorCycles
-    cpu.run_until(max_cycles=MAX_CYCLES, stop_pcs=[RET])
+    cpu.run_until(max_cycles=MAX_CYCLES, breaks=RETURN_BREAK)
     assert cpu.pc == RET, f"${addr:04X} did not return"
     return cpu.processorCycles - c0
 
 
 class Trace(NamedTuple):
-    """Every instruction of a run: ``pc``/``cycles`` at its start, registers after it,
+    """Every instruction of a run: ``pc``/``cycles`` at its start, stack pointer after it,
     ``sp0`` the SP before the first and ``end`` the cycle count after the last."""
 
     pc: np.ndarray
     cycles: np.ndarray
-    a: np.ndarray
-    x: np.ndarray
-    y: np.ndarray
     sp: np.ndarray
-    p: np.ndarray
     sp0: int
     end: int
 
@@ -265,30 +262,38 @@ def _subtree(pc, cyc, sp, sp0, end, mark):
     return total, count
 
 
-def run_traced(cpu, probes=None, stops=(RET,)):
-    """Run to any of ``stops`` recording every instruction as a :class:`Trace`.
+PLOT_BREAKS = Breakpoints(execute=[RET, 0x2A24])
 
-    ``probes`` maps a PC to ``fn(cpu)``, called as the CPU reaches it, before the
-    instruction executes -- for sampling memory the trace cannot reconstruct."""
-    probes = probes or {}
-    halt = list(stops) + list(probes)
+
+def trace_plot(cpu, mem, entry):
+    """Trace a render call and count visible tiles at plot_tile ($2A24)."""
+    enter(cpu, mem, entry)
     sp0 = cpu.sp
-    cols = [[] for _ in range(7)]
+    filled = 0
+    pcs, cycles_at, stack = [], [], []
     while True:
-        _, tr = cpu.run_until(max_cycles=MAX_CYCLES, stop_pcs=halt, regs=True)
-        for col, src in zip(cols, (tr.pc, tr.cycles, tr.a, tr.x, tr.y, tr.sp, tr.p)):
-            col.append(np.asarray(src).copy())
-        probe = probes.get(cpu.pc)
-        if probe is None:
+        _, tr = cpu.run_until(max_cycles=MAX_CYCLES, breaks=PLOT_BREAKS, regs=True)
+        pcs.append(tr.pc)
+        cycles_at.append(tr.cycles)
+        stack.append(tr.sp)
+        if cpu.pc == RET:
             break
-        probe(cpu)
-        row = (cpu.pc, cpu.processorCycles)
+        assert cpu.pc == 0x2A24, f"unexpected stop at ${cpu.pc:04X}"
+        filled += mem[0x0180 + cpu.x] != 0
+        pcs.append(np.array([cpu.pc], dtype=np.uint16))
+        cycles_at.append(np.array([cpu.processorCycles], dtype=np.uint64))
         cpu.step()
-        row += (cpu.a, cpu.x, cpu.y, cpu.sp, cpu.p)
-        for col, val, ref in zip(cols, row, cols):
-            col.append(np.array([val], dtype=ref[0].dtype))
-    arrays = [np.concatenate(c) for c in cols]
-    return Trace(*arrays, sp0=sp0, end=cpu.processorCycles)
+        stack.append(np.array([cpu.sp], dtype=np.uint8))
+    return (
+        Trace(
+            np.concatenate(pcs),
+            np.concatenate(cycles_at),
+            np.concatenate(stack),
+            sp0,
+            cpu.processorCycles,
+        ),
+        filled,
+    )
 
 
 PLOT_WORLD = 0x2625  # plot_world

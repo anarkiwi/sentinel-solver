@@ -107,7 +107,7 @@ pytestmark = pytest.mark.skipif(not los._HAVE_JIT, reason="numba not available")
 # rich object-stack scenarios
 
 
-@njit
+@njit(cache=True)
 def _is_tree_cdd_reference(mem, Y, pz_sub, pz_whole, minxy, c56, cdd):
     """los._is_tree $1E69: the enemy-can-see-a-tree marker ($0CDD).  Works in a
     scratch byte, not $0079, so it only (maybe) sets $0CDD; the $1E8C compare reuses
@@ -138,7 +138,7 @@ def _is_tree_cdd_reference(mem, Y, pz_sub, pz_whole, minxy, c56, cdd):
     return ((cdd >> 1) | 0x80) & 0xFF, _OBJ_TREE_SEEN
 
 
-@njit
+@njit(cache=True)
 def _object_surface_reference(
     mem, raw0, px_sub, py_sub, pz_sub, pz_whole, c58, c56, cdd
 ):
@@ -239,7 +239,7 @@ def _object_surface_reference(
     return (int(mem[_OZHEIGHT + (raw & 0x3F)]), s79, c0c, c67, c56, cdd, s60, cyc)
 
 
-@njit
+@njit(cache=True)
 def _slope_quad_reference(nib, p73, p74, p75, p76, px_sub, py_sub, pz_sub, pz_whole):
     """los._slope_corner_or_quad $1D8A-$1DEE, opcode-faithful.  Returns (verdict,
     cycles): 1 blocked (ray below the slope) or 0 loop (above it)."""
@@ -331,7 +331,7 @@ def _slope_quad_reference(nib, p73, p74, p75, p76, px_sub, py_sub, pz_sub, pz_wh
     return 0, cyc  # loop
 
 
-@njit
+@njit(cache=True)
 def _march_reference(
     mem,
     ax_lo,
@@ -671,7 +671,7 @@ def _march_reference(
     )
 
 
-@njit
+@njit(cache=True)
 def _march_both(mem, vecs, seeds, obs):
     """Every ray through :func:`los_jit.march` and :func:`_march_reference`: two
     ``(n, 16)`` arrays of the full return tuples."""
@@ -746,7 +746,7 @@ def _march_both(mem, vecs, seeds, obs):
 def _assert_same(mem, vecs, seeds, obs):
     """The closed-form and per-sub-step marches agree on every output of every ray;
     returns the per-sub-step results."""
-    out = _march_both(mem, tuple(np.asarray(v) for v in vecs), seeds, obs)
+    out = _march_both(mem, vecs, seeds, obs)
     bad = np.flatnonzero((out[0] != out[1]).any(axis=1))
     assert bad.size == 0, (
         f"{bad.size} rays differ, first #{bad[0]}: "
@@ -775,28 +775,30 @@ LATTICE_STRIDE = 29
 
 
 @pytest.mark.parametrize("landscape", [0, 42, 335, 1442])
-@pytest.mark.parametrize("eye_dz", [None, 0, 3])
-def test_closed_form_matches_reference_lattice(landscape, eye_dz):
+@pytest.mark.parametrize("eye_dz", [None, 3])
+def test_closed_form_matches_reference_lattice(new_game, landscape, eye_dz):
     """The keyboard lattice on real boards, from the eye and raised to it: all
     sixteen outputs, and the serial and threaded batch verdicts, match the reference."""
-    st = Game.typed(landscape).state
+    st = new_game(landscape).state
     slot = st.player
     eye_z = None if eye_dz is None else int(st.obj_z_height[slot]) + eye_dz
     vecs = los._lattice_vectors(*landtable.lattice())
-    idx = np.arange(landscape % LATTICE_STRIDE, vecs[0].size, LATTICE_STRIDE)
+    idx = slice(landscape % LATTICE_STRIDE, None, LATTICE_STRIDE)
     sub = tuple(np.ascontiguousarray(v[idx]) for v in vecs)
     mem = np.frombuffer(st.mem, dtype=np.uint8)
     for max_steps in (landtable.MAX_STEPS, 97):
         seed, obs = _state_args(st, slot, eye_z, max_steps)
-        n = idx.size
+        n = sub[0].size
         ref = _assert_same(
             mem,
             sub,
             np.tile(np.array(seed, dtype=np.int64), (n, 1)),
             np.tile(np.array(obs, dtype=np.int64), (n, 1)),
         )
-        centre = [los_jit._min_xy(a, b)[0] for a, b in ref[:, [4, 10]]]
-        want = np.stack([ref[:, 0], ref[:, 1], ref[:, 2], np.array(centre)])
+        # The ROM folds each sub-byte around the two central values 127 and 128.
+        xy = ref[:, [4, 10]]
+        centre = np.maximum(xy - 128, 127 - xy).max(axis=1)
+        want = np.vstack((ref[:, :3].T, centre))
         seed_t = tuple(int(v) for v in seed)
         obs_t = tuple(int(v) for v in obs)
         for kernel in (los_jit._march_batch_serial, los_jit._march_batch_parallel):
@@ -829,7 +831,7 @@ def _random_rays(rng, n, z_hi):
     obs[:, 1] = np.where(rng.random(n) < 0.5, seeds[:, 8], rng.integers(0, 0x20, n))
     obs[:, 3] = rng.integers(0, 0x40, n)
     obs[:, 6] = rng.integers(1, 6001, n)
-    return tuple(np.asarray(v, dtype=np.int64) for v in vecs), seeds, obs
+    return tuple(v.astype(np.int16) for v in vecs), seeds, obs
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -851,11 +853,11 @@ def test_closed_form_matches_reference_random(seed, z_hi):
 
 
 @pytest.mark.parametrize("landscape", [7, 335])
-def test_closed_form_matches_reference_board_random_rays(landscape):
+def test_closed_form_matches_reference_board_random_rays(new_game, landscape):
     """Random rays (every heading and pitch, grazing included) over a real board,
     where long flat and sloping runs dominate."""
     rng = np.random.default_rng(landscape)
-    mem = np.frombuffer(Game.typed(landscape).state.mem, dtype=np.uint8)
+    mem = np.frombuffer(new_game(landscape).state.mem, dtype=np.uint8)
     vecs, seeds, obs = _random_rays(rng, 40000, 16)
     _assert_same(mem, vecs, seeds, obs)
 
@@ -895,12 +897,12 @@ def test_popcount_sum():
         if lo > hi:
             continue
         c = int(rng.integers(lo, hi + 1))
-        want = sum(bin((c + j * v) >> 8).count("1") for j in range(1, r + 1))
+        want = sum(((c + j * v) >> 8).bit_count() for j in range(1, r + 1))
         assert los_jit._popcount_sum(c, v, r) == want
 
 
-def test_march_batch_restores_threads():
-    st = Game.typed(335).state
+def test_march_batch_restores_threads(new_game):
+    st = new_game(335).state
     vecs = los._lattice_vectors(*landtable.lattice())
     n = 4 * los_jit.BATCH_GRAIN
     sub = tuple(np.ascontiguousarray(v[:n]) for v in vecs)

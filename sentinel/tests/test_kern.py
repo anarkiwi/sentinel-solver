@@ -35,6 +35,7 @@ BANNED = (
     ast.Pow,
 )
 for _mod in (
+    "landtable",
     "sight_jit",
     "exposure_jit",
     "objectcost",

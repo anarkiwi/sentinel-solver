@@ -3,7 +3,6 @@ roots = ["sentinel", "driver", "conftest.py"]
 behaviour = true
 
 [tool.pysayme.allow]
-"driver/crt.py:start -> vice_driver:BinMon.resource_set_string" = "a VIDEO_RECORD body, not a RESOURCE_SET one; only the byte packing looks alike"
 "sentinel/kern_cuda.py:render_kernel.render_kernel_ -> sentinel/pricing_jit.py:render_many" = "the CUDA thread-per-scene kernel and its CPU loop over the same specs"
 "sentinel/los.py:_mul8 -> sentinel/los_jit.py:_vmul8" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"
 "sentinel/los.py:sin_cos_lookup -> sentinel/los_jit.py:_vsin_cos" = "pure-Python twin of a numba spec; the import graph (optional numba, mutual imports) cannot share one body"

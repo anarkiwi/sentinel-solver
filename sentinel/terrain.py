@@ -16,27 +16,14 @@ from sentinel import memmap as mm
 
 
 def tile_byte(state, x, y):
-    """The raw tiles_table byte for tile (x, y), via the ROM addressing.
-
-    ``((x<<3)&0xE0) | (y&0x1F)`` with page ``(x&3)+4`` is provably equal to
-    ``TILES_TABLE + tidx(x, y)`` for in-range tiles; the masked 8-bit form is
-    kept so edge reads (x+1, y+1 == 32) match the 6502 byte-for-byte.
-    """
-    x &= 0xFF
-    y &= 0xFF
-    lo = ((x << 3) & 0xE0) | (y & 0x1F)
-    page = (x & 3) + 4
-    return state.mem[page * 256 + lo]
+    """Read a tile through the ROM's wrapping address calculation."""
+    return state.mem[mm.tile_address(x, y)]
 
 
 def set_tile_byte(state, x, y, value):
     """Write the tiles_table byte for tile (x, y), via the same ROM addressing as
     :func:`tile_byte` (put_object_in_tile / remove_object write through it)."""
-    x &= 0xFF
-    y &= 0xFF
-    lo = ((x << 3) & 0xE0) | (y & 0x1F)
-    page = (x & 3) + 4
-    state.mem[page * 256 + lo] = value & 0xFF
+    state.mem[mm.tile_address(x, y)] = value & 0xFF
 
 
 def bottom_object(state, slot):

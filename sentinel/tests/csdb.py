@@ -66,6 +66,11 @@ def build(path=oracle.IMG, log=print):
 
 def write(image, path=oracle.IMG, log=print):
     """Write the title machine's RAM ``image`` to ``path`` atomically; returns ``path``."""
+    if (
+        len(image) != 0x10000
+        or image[SIG_ADDR : SIG_ADDR + len(SIG_BYTES)] != SIG_BYTES
+    ):
+        raise ValueError("invalid title image")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".part", "wb") as f:
         f.write(image)

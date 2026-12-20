@@ -5,12 +5,11 @@ $2845 outputs captured via jennings with occlusion disabled; the non-oracle test
 them with :mod:`sentinel.projector` and asserts byte-exact equality.
 """
 
-import json
 import os
 
 import pytest
 
-from sentinel import landscape, projector
+from sentinel import projector
 from sentinel.tests import oracle
 from sentinel.tests import golden
 
@@ -50,8 +49,7 @@ def _drive_rom_view(cpu, mem, state, h_angle, v_angle):
     mem[0x005E] = 0
     mem[0x0C78] = 0
     oracle.call(cpu, mem, 0x2993, a=0, state=state)  # initialise_buffer_variables
-    for a in range(0x3E80, 0x3F00):
-        mem[a] = 0xFF  # disable the occlusion bitmap
+    mem[0x3E80:0x3F00] = b"\xff" * 128  # disable the occlusion bitmap
     state["stop"] = False
     oracle.call(
         cpu, mem, 0x2625, state=state, stop_pc=0x26D6
@@ -63,8 +61,7 @@ def _drive_rom_view(cpu, mem, state, h_angle, v_angle):
         mem[0x0026] = row
         mem[0x0005] = 0
         for col in range(32):
-            for a in range(0x3E80, 0x3F00):
-                mem[a] = 0xFF
+            mem[0x3E80:0x3F00] = b"\xff" * 128
             mem[0x0078] = 0  # $0D4A divide result_low, pure per relative.py
             state["stop"] = False
             oracle.call(cpu, mem, 0x2845, y=col, state=state)
@@ -105,33 +102,25 @@ def _replay(state, setup, rec, key):
 
 
 @pytest.mark.oracle
-def test_regenerate_and_match_rom_live():
-    """Drive the real $2845 across VIEWS, dump the golden, and confirm the pure
-    Python projector matches the ROM live, byte for byte."""
-    data = _build_golden()
-    golden.dump(GOLDEN, data)
-    for key, rec in data.items():
-        ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
-        _replay(state, projector._setup(state, h, v, state.player), rec, key)
+def test_projector_fixture_matches_rom():
+    assert _build_golden() == golden.load(GOLDEN)
 
 
 def test_projector_matches_golden():
-    with open(GOLDEN) as f:
-        data = json.load(f)
+    data = golden.load(GOLDEN)
     assert data
     checked = 0
     for key, rec in data.items():
         ls, h, v = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         setup = projector._setup(state, h, v, state.player)
         checked += _replay(state, setup, rec, key)
     assert checked > 1000
 
 
 def test_render_cost_is_scene_dependent():
-    s0 = landscape.generate(0)
-    s42 = landscape.generate(42)
+    s0 = golden.board(0)
+    s42 = golden.board(42)
     c0 = projector.render_cost(s0, {"h_angle": 0, "v_angle": 0})
     c42 = projector.render_cost(s42, {"h_angle": 0, "v_angle": 0})
     assert c0 > 0 and c42 > 0

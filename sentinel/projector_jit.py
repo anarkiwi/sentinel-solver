@@ -10,6 +10,7 @@ from numba import njit
 
 from sentinel import memmap as mm, passcost
 from sentinel.kern import spec
+from sentinel.los_jit import _tile_byte
 from sentinel.sight_jit import (
     ZP_LO,
     ZP_HI,
@@ -170,15 +171,6 @@ _P_ROW_DONE = passcost.PLOT_ROW_DONE
 _P_ROW_BACK_END = passcost.PLOT_ROW_BACK_END
 _P_ROW_BACK_LOW = passcost.PLOT_ROW_BACK_LOW
 _P_ROW_BACK_EMPTY = passcost.PLOT_ROW_BACK_EMPTY
-
-
-@spec(inline=True)
-def _tile_byte(mem, x, y):
-    """terrain.tile_byte: the raw tiles_table byte via the ROM address arithmetic
-    ``page=(x&3)+4``, ``lo=((x<<3)&0xE0)|(y&0x1F)``."""
-    xx = x & 0xFF
-    yy = y & 0xFF
-    return int(mem[((xx & 3) + 4) * 256 + (((xx << 3) & 0xE0) | (yy & 0x1F))])
 
 
 @spec
