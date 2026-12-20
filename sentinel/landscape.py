@@ -6,7 +6,7 @@ Sequence (play-setup $1A97):
   reset ($0C7D <- 1) -> seed ($33ED) ->
   generate_landscape ($2ACC):
      process_landscape($80)  random heights (prnd per tile)
-     smooth_landscape($00)   average neighbours (2 passes, rows then columns)
+     smooth_landscape($00)   smooth rows then columns
      process_landscape($01)  scale by landscape_vertical_scale, clamp 1..11
      smooth_landscape($40)   level spikes (2 passes)
      set_tile_slopes         per-tile slope from the 4 corner heights
@@ -24,18 +24,12 @@ from sentinel.state import State
 
 
 # ---- tiles_table access (the ROM addressing, calculate_tile_address $2BA8) ---
-def _addr(x, y):
-    x &= 0xFF
-    y &= 0xFF
-    return ((x & 3) + 4) * 256 + (((x << 3) & 0xE0) | (y & 0x1F))
-
-
 def _get(mem, x, y):
-    return mem[_addr(x, y)]
+    return mem[mm.tile_address(x, y)]
 
 
 def _set(mem, x, y, value):
-    mem[_addr(x, y)] = value & 0xFF
+    mem[mm.tile_address(x, y)] = value & 0xFF
 
 
 # ---- math helpers (multiply_byte_by_byte $0D03, invert $1009) ----------------
@@ -84,7 +78,7 @@ def _scale_tile(tile, scale):
 
 # ---- smooth_landscape $2B83 --------------------------------------------------
 def _smooth_landscape(mem, mode):
-    """mode $00 average, $40 level spikes.  Two passes, each smoothing every row
+    """Mode $00 blends neighbours, $40 levels spikes.  Two passes, each smoothing every row
     then every column."""
     for _pass in range(2):
         for y in range(31, -1, -1):
@@ -95,7 +89,7 @@ def _smooth_landscape(mem, mode):
 
 def _smooth_line(mem, mode, is_col, fixed):
     """smooth_row_or_column $2BBC: copy 35 heights (with wraparound) into a temp
-    table, average or level, then copy 32 back."""
+    table, blend or level, then copy the line back."""
 
     def coord(i):
         return (fixed, i) if is_col else (i, fixed)

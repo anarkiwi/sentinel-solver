@@ -27,7 +27,6 @@ PRESETS = {
     "narrow": {"width": 4, "depth": 12, "branch": 2, "commit": 1},
 }
 CPUS = len(os.sched_getaffinity(0))
-FIELDS = ("alive", "won", "enemies", "area", "home", "seen", "eye", "energy")
 ENTRY = kbd_prog.compile_move("wait")  # no wait: the facts as the machine stands
 
 
@@ -48,7 +47,9 @@ def machine_key(bm):
 def identity(keys):
     """``(n, 1)`` int64 rows, equal exactly where the :func:`machine_key` are equal."""
     ids = {}
-    return np.array([[ids.setdefault(k, len(ids))] for k in keys], dtype=np.int64)
+    return np.array([ids.setdefault(k, len(ids)) for k in keys], dtype=np.int64)[
+        :, None
+    ]
 
 
 class Node:
@@ -334,16 +335,19 @@ class SearchPlayer:
 
     def _select(self, kids):
         """The best ``width`` living ``kids``, best first, one per machine state."""
-        fields = {f: np.array([n.fields()[f] for n in kids]) for f in FIELDS}
-        alive, keys = bp.lexicographic(fields) if kids else (np.zeros(0, bool), [])
-        live = np.flatnonzero(alive)
+        rows = [kid.fields() for kid in kids]
+        if not rows:
+            return []
+        fields = {name: np.array([row[name] for row in rows]) for name in rows[0]}
+        alive, keys = bp.lexicographic(fields)
+        live = [kids[i] for i in np.flatnonzero(alive)]
         pick = bp.keep_best(
-            identity([kids[i].key for i in live]),
-            [np.asarray(k)[live] for k in keys],
-            np.array([kids[i].frames for i in live], dtype=np.int64),
+            identity(kid.key for kid in live),
+            [k[alive] for k in keys],
+            np.array([kid.frames for kid in live], dtype=np.int64),
             self.width,
         )
-        return [kids[live[i]] for i in pick]
+        return [live[i] for i in pick]
 
     def search(self, root, desc="search"):
         """The best node ``depth`` plies (or a win) below ``root``."""

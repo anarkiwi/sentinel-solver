@@ -12,6 +12,7 @@ from sentinel import passcost, writeweight
 
 # Modules whose source the jit kernels are compiled from; an edit to any must be a miss.
 KERNEL_SOURCES = (
+    "memmap.py",
     "rendercost.py",
     "objectcost.py",
     "projector_jit.py",

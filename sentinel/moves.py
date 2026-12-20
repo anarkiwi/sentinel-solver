@@ -18,8 +18,7 @@ ROBOT_E = mm.ENERGY_IN_OBJECTS[mm.T_ROBOT]
 VALUE = np.zeros(8, dtype=np.int64)
 for _otype, _energy in mm.ENERGY_IN_OBJECTS.items():
     VALUE[_otype] = _energy
-_X, _Y = np.meshgrid(np.arange(mm.N), np.arange(mm.N), indexing="ij")
-TILE_ADDR = ((_X & 3) + 4) * 256 + (((_X << 3) & 0xE0) | (_Y & 0x1F))
+TILE_ADDR = mm.tile_address(*np.ogrid[: mm.N, : mm.N])
 SLOTS = np.arange(mm.NUM_SLOTS)
 
 
@@ -45,7 +44,7 @@ def best_case(st, name, tile, k=0):
     or None where none is known; a drain only lowers energy, any move may end unseen."""
     me = st.player
     eye = st.obj_z_height[me] * 256 + st.obj_z_frac[me]
-    foes = sum(st.obj_type[s] in mm.ENEMY_TYPES for s in st.occupied_slots())
+    foes = len(st.enemy_slots())
     energy = st.energy
     home = int(tuple(st.player_xy()) == tuple(st.platform_xy))
     there = int(tile is not None and tuple(tile) == tuple(st.platform_xy))
@@ -109,12 +108,12 @@ def keep_best(identity, keys, frames, width):
     ``identity`` is ``(n, c)`` int64, the best row standing for its entry.  ``keys`` are ``(n,)`` arrays, the first most significant,
     larger better; ties fall to fewer ``frames``, then the lower position, so every backend
     picks the same rows."""
-    n = len(frames)
-    cols = [np.arange(n), np.asarray(frames)] + [-np.asarray(k) for k in keys[::-1]]
+    cols = [np.asarray(frames)] + [-np.asarray(k) for k in keys[::-1]]
     order = np.lexsort(cols)
-    if not n:
+    if not order.size:
         return order
-    _, first = np.unique(identity[order], axis=0, return_index=True)
+    axis = None if identity.shape[1] == 1 else 0
+    _, first = np.unique(identity[order], axis=axis, return_index=True)
     return order[np.sort(first)][:width]
 
 

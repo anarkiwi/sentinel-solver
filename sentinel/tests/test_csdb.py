@@ -69,3 +69,11 @@ def test_main_builds_the_image_once(tmp_path, capsys):
     assert path.read_bytes() == b"kept" and "present" in capsys.readouterr().out
     assert csdb.main(["--out", str(path), "--force"]) == 0
     assert path.read_bytes() == built
+
+
+def test_invalid_image_cannot_replace_the_cached_game(tmp_path):
+    path = tmp_path / "stage2.bin"
+    path.write_bytes(b"kept")
+    with pytest.raises(ValueError):
+        csdb.write(bytes(0x10000), str(path))
+    assert path.read_bytes() == b"kept"

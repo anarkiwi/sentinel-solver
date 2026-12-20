@@ -79,7 +79,7 @@ def test_keys_reach_the_games_scan():
 
 def test_play_player_runs_the_live_stack_on_the_emulator(tmp_path):
     out = tmp_path / "run.json"
-    argv = ["0", "--emu", "--preset", "narrow", "--max-actions", "1", "--out"]
+    argv = "0 --emu --preset narrow --depth 1 --max-actions 1 --out".split()
     play_player.main(argv + [str(out)])
     result = json.loads(out.read_text())
     assert result["avi"]["msg"] == "emu" and len(result["trace"]) == 1

@@ -5,7 +5,6 @@ pitch, direction), split into strip-clear / examine / rest, plus the $283D and $
 counts (no ROM bytes). The non-oracle tests check selection exactness and cost.
 """
 
-import json
 import math
 import os
 import statistics
@@ -13,7 +12,7 @@ import statistics
 import numpy as np
 import pytest
 
-from sentinel import landscape, objmodel, pancost, projector, settlecost
+from sentinel import objmodel, pancost, projector, settlecost
 from sentinel.tests import oracle
 from sentinel.tests import golden
 
@@ -31,21 +30,15 @@ _EXAMINE[np.r_[0x283D:0x295D, 0x37F2:0x38AD, 0x9287:0x93AD, 0x0D4A:0x1001]] = Tr
 def _measure_notch(cpu, mem):
     """Run one pan_viewpoint ($10B7) headless and split its cycles into the strip
     clear ($3912/$38AD), the $283D examine call-tree and everything else."""
-    filled = [0]
-
-    def plot_tile(c):
-        filled[0] += mem[0x0180 + c.x] != 0
-
-    oracle.enter(cpu, mem, 0x10B7)
     c0 = cpu.processorCycles
-    tr = oracle.run_traced(cpu, {0x2A24: plot_tile})
+    tr, n_filled = oracle.trace_plot(cpu, mem, 0x10B7)
     examine = _EXAMINE[tr.pc]
     return {
         "cycles": int(tr.end) - c0,
         "clear_cycles": tr.subtree({0x3912, 0x38AD})[0],
         "examine_cycles": int((tr.cycles_after[examine] - tr.cycles[examine]).sum()),
         "n_examine": int(np.count_nonzero(tr.pc == 0x283D)),
-        "n_filled": filled[0],
+        "n_filled": n_filled,
     }
 
 
@@ -78,19 +71,16 @@ def _plot_angles(h, v, d):
 
 
 def _rows():
-    with open(GOLDEN) as fh:
-        data = json.load(fh)
+    data = golden.load(GOLDEN)
     assert data
     for key, rec in sorted(data.items()):
         ls, h, v, d = (int(x) for x in key.split(","))
-        yield key, landscape.generate(ls), h, v, d, rec
+        yield key, golden.board(ls), h, v, d, rec
 
 
 @pytest.mark.oracle
-def test_regenerate_pan_cost_golden():
-    """Cycle-count pan_viewpoint across the sweep on the oracle and dump the golden."""
-    golden.dump(GOLDEN, _build_golden())
-    test_pan_notch_selects_the_same_tiles_as_the_rom()
+def test_pan_cost_fixture_matches_rom():
+    assert _build_golden() == golden.load(GOLDEN)
 
 
 def test_pan_notch_selects_the_same_tiles_as_the_rom():
@@ -127,16 +117,14 @@ def test_pan_notch_cost_matches_the_measured_plot():
     """Whole-notch accuracy. The residual is the fill proxy's (docs/architecture.md
     gap 3), not the notch model's -- tile selection is exact -- so this bracket is the
     same class as ``test_render_cost_matches_golden``'s."""
-    errors = []
+    errors, meas = [], []
     for key, state, h, v, d, rec in _rows():
         ph, pv = _plot_angles(h, v, d)
         want_clear = rec["clear_cycles"] / settlecost.SETTLE_FG
         got_clear = pancost.CLEAR_FRAMES[0 if pancost.PAN_MODE[d] else 1]
         assert got_clear == pytest.approx(want_clear, abs=1.0), f"{key} clear"
-        errors.append(
-            pancost.notch_frames(state, d, ph, pv)
-            - rec["cycles"] / settlecost.SETTLE_FG
-        )
+        meas.append(rec["cycles"] / settlecost.SETTLE_FG)
+        errors.append(pancost.notch_frames(state, d, ph, pv) - meas[-1])
     rms = math.sqrt(statistics.fmean(e * e for e in errors))
     median = statistics.median(abs(e) for e in errors)
     bias = statistics.fmean(errors)
@@ -144,21 +132,7 @@ def test_pan_notch_cost_matches_the_measured_plot():
     assert median < 1.0, f"per-notch median |error| {median:.1f} f"
     assert abs(bias) < 1.0, f"per-notch bias {bias:+.1f} f"
 
-
-@pytest.mark.skipif(
-    not objmodel.available(), reason="the notch's object fill needs the game image"
-)
-def test_derived_notch_beats_the_flat_base_it_replaced():
-    """A flat per-notch base cannot span a redraw whose cost swings widely across a
-    board, whatever value it takes, so the derived model must beat the BEST such
-    constant."""
-    meas, pred = [], []
-    for _key, state, h, v, d, rec in _rows():
-        ph, pv = _plot_angles(h, v, d)
-        meas.append(rec["cycles"] / settlecost.SETTLE_FG)
-        pred.append(pancost.notch_frames(state, d, ph, pv))
     assert max(meas) > 10 * min(meas), "sweep does not span the swing it claims to"
     best_flat = statistics.fmean(meas)  # the rms-optimal flat constant
     flat_rms = math.sqrt(statistics.fmean((best_flat - m) ** 2 for m in meas))
-    model_rms = math.sqrt(statistics.fmean((p - m) ** 2 for p, m in zip(pred, meas)))
-    assert model_rms < 0.1 * flat_rms, f"model {model_rms:.1f} vs flat {flat_rms:.1f} f"
+    assert rms < 0.1 * flat_rms, f"model {rms:.1f} vs flat {flat_rms:.1f} f"

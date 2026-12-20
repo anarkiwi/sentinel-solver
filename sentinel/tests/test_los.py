@@ -19,16 +19,11 @@ def _golden():
         return json.load(f)
 
 
-def test_tile_byte_matches_memmap_index_in_range():
-    # the ROM addressing form used by terrain.tile_byte equals TILES_TABLE+tidx.
-    g = next(iter(_golden().values()))
-    state = golden.rebuild_state(g["regions"])
-    for x in range(mm.N):
-        for y in range(mm.N):
-            assert (
-                terrain.tile_byte(state, x, y)
-                == state.mem[mm.TILES_TABLE + mm.tidx(x, y)]
-            )
+def test_tile_addresses_wrap_at_both_edges():
+    for x in range(-1, mm.N + 1):
+        for y in range(-1, mm.N + 1):
+            expected = mm.TILES_TABLE + mm.tidx(x % mm.N, y % mm.N)
+            assert mm.tile_address(x, y) == expected
 
 
 def test_resolve_ground_is_in_range():

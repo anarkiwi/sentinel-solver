@@ -5,13 +5,12 @@ plot_object cycle count and its transformed vertex plottables (no ROM bytes: the
 plottables are projections of the board, and the count is a cycle total).
 """
 
-import json
 import os
 
 import numpy as np
 import pytest
 
-from sentinel import landscape, objmodel, projector, rendercost
+from sentinel import objmodel, projector, rendercost
 from sentinel.tests import oracle
 from sentinel.tests import golden
 
@@ -87,7 +86,7 @@ def _build_golden():
     out = {}
     for ls, h, v in VIEWS:
         img = bytes(oracle.generate(ls))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         for target in _slots(state):
             cost, verts = _rom_plot_object(img, h, v, target)
             out[f"{ls},{h},{v},{target}"] = {"cycles": cost, "vertices": verts}
@@ -99,7 +98,7 @@ def _check(data):
     ratios = []
     for key, rec in sorted(data.items()):
         ls, h, v, target = (int(x) for x in key.split(","))
-        state = landscape.generate(ls)
+        state = golden.board(ls)
         cost, vxy = _model_plot_object(state, h, v, target)
         nv = int(
             tabs["vlast"][state.obj_type[target]]
@@ -116,17 +115,12 @@ def _check(data):
 
 
 @pytest.mark.oracle
-def test_regenerate_object_cost_golden():
-    """Drive the real $8533 across VIEWS, dump the golden, and confirm the emulation
-    reproduces every transformed vertex byte for byte."""
-    data = _build_golden()
-    golden.dump(GOLDEN, data)
-    _check(data)
+def test_objectcost_fixture_matches_rom():
+    assert _build_golden() == golden.load(GOLDEN)
 
 
 def test_object_transform_matches_the_rom():
-    with open(GOLDEN) as handle:
-        data = json.load(handle)
+    data = golden.load(GOLDEN)
     assert data
     _check(data)
 
@@ -148,7 +142,7 @@ def test_model_tables_match_the_documented_engine_facts():
 
 def test_object_term_falls_back_to_the_floor_without_the_image(monkeypatch):
     """No game image => the object term is _inview_object_base's floor, not a crash."""
-    state = landscape.generate(42)
+    state = golden.board(42)
     view = {"h_angle": 0xC0, "v_angle": 0x00}
     exact = projector.render_cost(state, view)
     monkeypatch.setattr(projector, "_OBJECT_MODEL_CACHE", [None])

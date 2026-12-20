@@ -7,7 +7,7 @@ clear) or BLOCKED. Registers are int64, masked with ``& 0xFF`` where the 6502 tr
 
 import numpy as np
 
-from sentinel import jitcache
+from sentinel import jitcache, memmap
 
 jitcache.install()  # must precede numba: the cache key carries the cost constants
 
@@ -142,15 +142,12 @@ _OZFRAC = 0x0A00
 _OTYPE = 0x0A40
 
 
+tile_address = spec(memmap.tile_address, inline=True)
+
+
 @spec(inline=True)
 def _tile_byte(mem, x, y):
-    """terrain.tile_byte: the raw tiles_table byte via the ROM address arithmetic
-    ``page=(x&3)+4``, ``lo=((x<<3)&0xE0)|(y&0x1F)``."""
-    xx = x & 0xFF
-    yy = y & 0xFF
-    lo = ((xx << 3) & 0xE0) | (yy & 0x1F)
-    page = (xx & 3) + 4
-    return int(mem[page * 256 + lo])
+    return int(mem[tile_address(x, y)])
 
 
 @spec
