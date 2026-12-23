@@ -28,6 +28,7 @@ jobs:
       - run: pip install -r requirements.txt black pylint pysayme pytest pytest-xdist
       - run: black --check sentinel driver conftest.py
       - run: pylint --rcfile=.pylintrc sentinel driver conftest.py
+      - run: pysayme check --behaviour
       - run: python -m sentinel.tests.csdb
       - run: pytest -n auto
 
