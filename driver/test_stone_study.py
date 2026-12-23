@@ -57,6 +57,9 @@ def test_tradeoff(study):
     "change",
     [
         {"won": "error"},
+        {"won": 0},
+        {"won": None, "actions": 121},
+        {"won": False, "frames": -1},
         {"actions": 0},
         {"actions": 121},
         {"frames": None},
@@ -162,3 +165,25 @@ def test_locked_study(tmp_path, study):
                 }
             else:
                 assert ledger.confirm(output)["outcome"] == "recommend"
+
+
+@pytest.mark.parametrize("won, verdict", [(None, "untested"), (False, "neutral")])
+def test_unavailable_costs(study, won, verdict):
+    args, rows = study
+    rows["0"].update(won=won, actions=None, frames=None)
+    args.after.write_text(json.dumps(rows))
+    result = exact_bundle(**stone_study.prepare(args))
+    coords = {r["key"]: r for r in result["coordinates"] if r["group"] == "0"}
+    assert coords["won"]["verdict"] == ("untested" if won is None else "loss")
+    for key in ("actions", "frames"):
+        assert coords[key]["verdict"] == verdict
+        assert "delta" not in coords[key]
+
+
+@pytest.mark.parametrize("key", ["won", "actions", "frames"])
+def test_missing_field(study, key):
+    args, rows = study
+    del rows["0"][key]
+    args.after.write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="malformed"):
+        stone_study.prepare(args)

@@ -16,11 +16,18 @@ build and limit metadata, so evaluator identity and action limits are operator
 attestations. Use archives only for exploration. For confirmation, run both
 arms afresh on disjoint boards with `--scope confirmation` and unchanged IDs.
 
-The adapter sends raw integer pairs to Stoneburner. The ledger recomputes
+Register a fresh study for the v3 adapter with pystoneburner 0.2.0.
+Each board must include `won`, `actions` and `frames`. An explicit JSON
+`null` for an unknown outcome makes all three comparisons untested.
+A known loss uses `false`. Costs may be `null` on either a lost or an
+unknown board. Wins require positive counts. Missing boards, omitted
+fields and emulator errors remain invalid.
+
+The adapter sends observed counts unchanged to Stoneburner. The ledger recomputes
 each verdict and requires identical baseline win, frame and action counts
 across candidates, including costs on unsuccessful boards. Register a new
 study for changed settings or data. Each landscape votes independently on winning. Fewer actions and fewer
-emulated frames are separate objectives on paired wins. Otherwise those
+emulated frames are separate objectives on paired wins. For known outcomes without paired wins those
 coordinates are neutral without numeric deltas. A win cannot offset a lost
 board. A shorter game that takes more moves remains available for repair.
 Compare native logs using `python -m driver.compare_runs` to locate the first
