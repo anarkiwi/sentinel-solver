@@ -96,5 +96,6 @@ and the `anarkiwi/asid-vice:latest` image (build from https://github.com/anarkiw
   view selection, landing sweeps and kernels.
 - [players.md](docs/players.md) — the search player: moves, objective, presets, live audit,
   decision audit.
+- [stoneburner.md](docs/stoneburner.md) — compare search changes on paired landscapes and confirm gains.
 - [media.md](docs/media.md) — turning a recorded run into an embeddable APNG.
 - [open_items.md](docs/open_items.md) — what is unsolved, and what was disproved.

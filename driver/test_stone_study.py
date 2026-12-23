@@ -1,9 +1,12 @@
 """Exercise archived and invalid search records."""
 
 import json
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+from stoneburner import exact_bundle
+from stoneburner.ledger import Ledger
 
 from driver import emu_suite, stone_study
 
@@ -39,13 +42,15 @@ def test_tradeoff(study):
     rows["0"]["frames"] -= 5
     rows["42"]["won"] = False
     args.after.write_text(json.dumps(rows))
-    result = stone_study.prepare(args)
+    result = exact_bundle(**stone_study.prepare(args))
     coords = {(r["group"], r["key"]): r for r in result["coordinates"]}
     assert coords["0", "actions"]["delta"] == -3
     assert coords["0", "frames"]["verdict"] == "gain"
     assert coords["42", "won"]["verdict"] == "loss"
     assert "delta" not in coords["42", "frames"]
-    assert result["plan"]["units"] == list(map(str, sorted(emu_suite.SUITE)))
+    assert stone_study.plan_for(args)["units"] == list(
+        map(str, sorted(emu_suite.SUITE))
+    )
 
 
 @pytest.mark.parametrize(
@@ -107,3 +112,53 @@ def test_duplicate_summary_key(study):
     args.after.write_text('{"0": {}, "0": {}}')
     with pytest.raises(ValueError, match="duplicate"):
         stone_study.prepare(args)
+
+
+def test_locked_study(tmp_path, study):
+    args, rows = study
+    ledger = Ledger(tmp_path / "study.sqlite")
+    with closing(ledger.db):
+        for scope, board in (("development", "0"), ("confirmation", "42")):
+            base = tmp_path / f"{scope}.base"
+            trial = tmp_path / f"{scope}.trial"
+            plan = tmp_path / f"{scope}.plan"
+            output = tmp_path / scope
+            options = [
+                "--scope",
+                scope,
+                "--baseline",
+                "base",
+                "--candidate",
+                "trial",
+                "--boards",
+                board,
+                "--budget",
+                "1",
+                "--max-actions",
+                str(args.max_actions),
+                "--evaluator",
+                "fixed",
+            ]
+            stone_study.main(
+                [str(base), str(trial), str(plan), "--plan-only", *options]
+            )
+            if scope == "development":
+                study_id = ledger.register(plan, "base")
+            else:
+                ledger.lock(study_id, "trial", "frames", plan)
+            base.write_text(json.dumps({board: rows[board]}))
+            rows[board]["frames"] -= 1
+            trial.write_text(json.dumps({board: rows[board]}))
+            stone_study.main([str(base), str(trial), str(output), *options])
+            assert (output / "plan.json").read_bytes() == plan.read_bytes()
+            if scope == "development":
+                assert ledger.ingest(output)["decision"] == "nominate"
+                details = ledger.explain(
+                    study_id, "trial", coordinate=(board, "frames")
+                )
+                assert details["witnesses"] == {
+                    "/native/before/0": json.loads(base.read_bytes())["0"],
+                    "/native/after/0": json.loads(trial.read_bytes())["0"],
+                }
+            else:
+                assert ledger.confirm(output)["outcome"] == "recommend"
