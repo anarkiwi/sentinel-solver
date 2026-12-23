@@ -1,7 +1,11 @@
 # Stoneburner paired studies
 
-Install the pinned [Stoneburner](https://github.com/anarkiwi/stoneburner)
-revision with `python -m pip install -r requirements.txt`. Use a local SQLite
+If upgrading from the GitHub archive, run `python -m pip uninstall stoneburner`
+first. Both distributions install the same Python package and command.
+
+Install the pinned [pystoneburner release](https://pypi.org/project/pystoneburner/)
+with `python -m pip install -r requirements.txt` on Python 3.12 or newer.
+The Python import and CLI are both `stoneburner`. Use a local SQLite
 file per project. Record the implementation revision and all effective search
 knobs in each arm ID. Use identical landscape lists, emulator and ROM versions,
 action limits and evaluator settings.
