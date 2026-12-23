@@ -45,35 +45,16 @@ def _read(path, boards, limit):
     return rows
 
 
-def _effects(before, after):
-    yield "won", int(after["won"]) - int(before["won"])
-    for metric in ("frames", "actions"):
-        yield metric, (
-            before[metric] - after[metric] if before["won"] and after["won"] else None
-        )
-
-
-def prepare(args):
-    """Require identical cohorts and compare resource counts only on paired wins."""
+def plan_for(args):
+    """Freeze the board list and costs without opening either arm."""
     boards = [str(i) for i in sorted(args.boards)]
     if len(set(boards)) != len(boards) or args.max_actions <= 0:
         raise ValueError("duplicate landscape or invalid action budget")
-    base = _read(args.before, boards, args.max_actions)
-    trial = _read(args.after, boards, args.max_actions)
-    metrics, results = [], []
-    for key in tqdm(boards, unit="board", desc="pairing"):
-        if base[key]["enemies"] != trial[key]["enemies"]:
-            raise ValueError(f"enemy count differs on landscape {key}")
-        for name, delta in _effects(base[key], trial[key]):
-            metric = {"group": key, "key": name, "role": "required"}
-            metrics.append(metric)
-            row = dict(metric, verdict="neutral")
-            if delta is not None:
-                row.update(
-                    delta=delta,
-                    verdict="gain" if delta > 0 else "loss" if delta < 0 else "neutral",
-                )
-            results.append(row)
+    metrics = [
+        {"group": board, "key": metric, "role": "required"}
+        for board in boards
+        for metric in ("won", "frames", "actions")
+    ]
     protocol = {
         "evaluator": args.evaluator,
         "adapter": "emu_suite-v1",
@@ -81,7 +62,7 @@ def prepare(args):
         "test": "exact",
         "costs": "paired wins only",
     }
-    plan = {
+    return {
         "project": "sentinel-solver",
         "scope": args.scope,
         "protocol": protocol,
@@ -90,6 +71,31 @@ def prepare(args):
         "gates": ["paired_suite"],
         "budget": args.budget,
     }
+
+
+def prepare(args):
+    """Require identical cohorts and compare resource counts only on paired wins."""
+    plan = plan_for(args)
+    base = _read(args.before, plan["units"], args.max_actions)
+    trial = _read(args.after, plan["units"], args.max_actions)
+    results = []
+    for metric in tqdm(plan["coordinates"], unit="metric", desc="pairing"):
+        key, name = metric["group"], metric["key"]
+        before, after = base[key], trial[key]
+        if before["enemies"] != after["enemies"]:
+            raise ValueError(f"enemy count differs on landscape {key}")
+        row = dict(metric, verdict="neutral")
+        if name == "won" or (before["won"] and after["won"]):
+            delta = (
+                after[name] - before[name]
+                if name == "won"
+                else before[name] - after[name]
+            )
+            row.update(
+                delta=delta,
+                verdict="gain" if delta > 0 else "loss" if delta < 0 else "neutral",
+            )
+        results.append(row)
     return {
         "directory": args.out,
         "plan": plan,
@@ -104,6 +110,11 @@ def prepare(args):
 def options(argv):
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="write the plan to OUT without reading the summaries",
+    )
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("out", type=Path)
@@ -122,7 +133,15 @@ def options(argv):
 def main(argv=None):
     from stoneburner import bundle
 
-    bundle(**prepare(options(argv)))
+    from stoneburner.contract import encode
+
+    args = options(argv)
+    if args.plan_only:
+        data = encode(plan_for(args))
+        with args.out.open("xb") as stream:
+            stream.write(data)
+    else:
+        bundle(**prepare(args))
 
 
 if __name__ == "__main__":

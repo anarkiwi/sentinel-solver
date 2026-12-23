@@ -26,3 +26,34 @@ board. A shorter game that takes more moves remains available for repair.
 Compare native logs using `python -m driver.compare_runs` to locate the first
 divergence. Wall time, energy and trace hashes remain evidence. The paired
 suite gate checks summary consistency and cannot certify live VICE replay.
+
+## Register and confirm
+
+In Bash, set the three IDs as above and create the plan files before
+running either arm. The first two paths can be absent with `--plan-only`.
+The last path then names a new file. Registration returns a JSON string.
+
+```bash
+mkdir -p out/logs
+common=(--baseline "$BASE_ID" --candidate "$TRIAL_ID" --evaluator "$EVALUATOR_ID" --max-actions 120)
+dev=(--boards 0 42 60 --budget 10)
+check=(--scope confirmation --boards 110 298 321 --budget 1)
+db=out/logs/studies.sqlite
+python -m driver.stone_study out/base.json out/trial.json out/logs/dev.json "${common[@]}" "${dev[@]}" --plan-only
+study=$(stoneburner --db "$db" register out/logs/dev.json "$BASE_ID" | jq -er .)
+# Run each development arm on boards 0 42 60 into its respective summary.
+python -m driver.stone_study out/base.json out/trial.json out/logs/dev "${common[@]}" "${dev[@]}"
+stoneburner --db "$db" import out/logs/dev
+stoneburner --db "$db" show "$study"
+```
+
+Continue only for a nominated arm with a frames gain. Choose independent
+unused landscapes in place of the sample confirmation boards.
+
+```bash
+python -m driver.stone_study out/a.json out/b.json out/logs/check.json "${common[@]}" "${check[@]}" --plan-only
+stoneburner --db "$db" lock "$study" "$TRIAL_ID" frames out/logs/check.json
+# Run both locked arms on the confirmation boards into a.json and b.json.
+python -m driver.stone_study out/a.json out/b.json out/logs/check "${common[@]}" "${check[@]}"
+stoneburner --db "$db" confirm out/logs/check
+```

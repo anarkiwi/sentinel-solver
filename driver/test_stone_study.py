@@ -83,3 +83,27 @@ def test_error_is_not_a_win():
         emu_suite.summary({"landscape": 0, "won": False, "trace": []}, "wide")["won"]
         is False
     )
+
+
+def test_plan_before_collection(study):
+    args, rows = study
+    args.scope = "confirmation"
+    assert not args.after.exists()
+    plan = stone_study.plan_for(args)
+    assert plan["scope"] == "confirmation"
+    args.after.write_text(json.dumps(rows))
+    assert plan == stone_study.prepare(args)["plan"]
+
+
+def test_duplicate_landscape(study):
+    args, _ = study
+    args.boards.append(0)
+    with pytest.raises(ValueError, match="duplicate"):
+        stone_study.plan_for(args)
+
+
+def test_duplicate_summary_key(study):
+    args, _ = study
+    args.after.write_text('{"0": {}, "0": {}}')
+    with pytest.raises(ValueError, match="duplicate"):
+        stone_study.prepare(args)
