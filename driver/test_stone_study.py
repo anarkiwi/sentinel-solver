@@ -1,12 +1,10 @@
 """Exercise archived and invalid search records."""
 
 import json
-from contextlib import closing
 from pathlib import Path
 
 import pytest
-from stoneburner import exact_bundle
-from stoneburner.ledger import Ledger
+from stoneburner import Ledger, exact_bundle
 
 from driver import emu_suite, stone_study
 
@@ -99,6 +97,14 @@ def test_plan_before_collection(study):
     assert not args.after.exists()
     plan = stone_study.plan_for(args)
     assert plan["scope"] == "confirmation"
+    assert plan["protocol"] == {
+        "evaluator": "fixed",
+        "adapter": "emu_suite-v3",
+        "max_actions": 120,
+        "stoneburner_exact_v1": {"won": "max", "frames": "min", "actions": "min"},
+        "stoneburner_paired_v1": {"frames": "won", "actions": "won"},
+        "stoneburner_censored_v1": True,
+    }
     args.after.write_text(json.dumps(rows))
     assert plan == stone_study.prepare(args)["plan"]
 
@@ -119,8 +125,7 @@ def test_duplicate_summary_key(study):
 
 def test_locked_study(tmp_path, study):
     args, rows = study
-    ledger = Ledger(tmp_path / "study.sqlite")
-    with closing(ledger.db):
+    with Ledger(tmp_path / "study.sqlite") as ledger:
         for scope, board in (("development", "0"), ("confirmation", "42")):
             base = tmp_path / f"{scope}.base"
             trial = tmp_path / f"{scope}.trial"

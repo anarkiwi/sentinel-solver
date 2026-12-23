@@ -5,10 +5,10 @@ vagrant-moses (:func:`sentinel.emu.boot`) to the title's keyboard wait; that mac
 RAM becomes ``out/sentinel_stage2.bin``. Run as ``python -m sentinel.tests.csdb``.
 """
 
-import hashlib
 import os
 import urllib.request
 
+from stoneburner import digest
 from vagrant_moses.media import TYPE_PRG, read_disk
 
 from sentinel.tests import oracle
@@ -23,10 +23,6 @@ SIG_ADDR = 0x35A4  # play_landscape: LDA player_object / STA, once the game is r
 SIG_BYTES = bytes((0xA5, 0x0B, 0x85))
 
 
-def _sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
 def fetch(url=D64_URL, path=D64, sha256=D64_SHA256, log=print):
     """The release's D64 bytes, downloaded once into the cache and checked."""
     if not os.path.exists(path):
@@ -35,14 +31,14 @@ def fetch(url=D64_URL, path=D64, sha256=D64_SHA256, log=print):
         req = urllib.request.Request(url, headers={"User-Agent": "sentinel-solver"})
         with urllib.request.urlopen(req, timeout=60) as resp:
             data = resp.read()
-        if _sha256(data) != sha256:
-            raise RuntimeError(f"{url}: sha256 {_sha256(data)}, want {sha256}")
+        if (actual := digest(data)) != sha256:
+            raise RuntimeError(f"{url}: sha256 {actual}, want {sha256}")
         with open(path + ".part", "wb") as f:
             f.write(data)
         os.replace(path + ".part", path)
     with open(path, "rb") as f:
         data = f.read()
-    if _sha256(data) != sha256:
+    if digest(data) != sha256:
         raise RuntimeError(f"{path}: sha256 mismatch; delete it to re-download")
     return data
 
