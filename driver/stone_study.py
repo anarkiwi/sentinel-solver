@@ -6,7 +6,7 @@ from pathlib import Path
 
 from stoneburner import exact_bundle
 from stoneburner.contract import decode, encode
-from stoneburner.exact import PAIRED, PROTOCOL
+from stoneburner.exact import CENSORED, PAIRED, PROTOCOL
 from tqdm import tqdm
 
 DIRECTIONS = {"won": "max", "frames": "min", "actions": "min"}
@@ -14,6 +14,14 @@ DIRECTIONS = {"won": "max", "frames": "min", "actions": "min"}
 
 def _count(n):
     return isinstance(n, int) and not isinstance(n, bool) and n >= 0
+
+
+def _valid_measurements(row):
+    return (
+        DIRECTIONS.keys() <= row.keys()
+        and isinstance(row["won"], bool | None)
+        and all(row[k] is None or _count(row[k]) for k in ("actions", "frames"))
+    )
 
 
 def _read(path, boards, limit):
@@ -24,14 +32,12 @@ def _read(path, boards, limit):
         if (
             not isinstance(row, dict)
             or str(row.get("landscape")) != key
-            or not isinstance(row.get("won"), bool)
-            or not all(
-                _count(row.get(k))
-                for k in ("landscape", "actions", "frames", "enemies")
-            )
+            or not _count(row.get("landscape"))
+            or not _count(row.get("enemies"))
+            or not _valid_measurements(row)
         ):
             raise ValueError(f"malformed result in {path} for landscape {key}")
-        if row["actions"] > limit or (
+        if (row["actions"] or 0) > limit or (
             row["won"] and not (row["actions"] and row["frames"])
         ):
             raise ValueError(f"invalid costs in {path} for landscape {key}")
@@ -64,9 +70,10 @@ def plan_for(args):
     ]
     protocol = {
         "evaluator": args.evaluator,
-        "adapter": "emu_suite-v2",
+        "adapter": "emu_suite-v3",
         "max_actions": args.max_actions,
         PROTOCOL: DIRECTIONS,
+        CENSORED: True,
         PAIRED: {"frames": "won", "actions": "won"},
     }
     return {
@@ -91,7 +98,10 @@ def prepare(args):
         if before["enemies"] != after["enemies"]:
             raise ValueError(f"enemy count differs on landscape {key}")
         measurements[key] = {
-            name: [int(before[name]), int(after[name])] for name in DIRECTIONS
+            name: [
+                None if row[name] is None else int(row[name]) for row in (before, after)
+            ]
+            for name in DIRECTIONS
         }
     return {
         "directory": args.out,
