@@ -125,6 +125,29 @@ def test_forked_children_equal_their_programs_run_one_by_one(session):
 
 
 @oracle
+def test_only_aims_matching_moves_per_parent(session, monkeypatch):
+    roots = [sp.Node(session.bm), sp.Node(session.bm.clone())]
+    full = sp.batches(roots, 3)
+    hop = next(m for m, _ in full[0] if m[0] == "hop" and m[2] > 0)
+    wait = next(m for m, _ in full[0] if m[0] == "wait")
+    relocate = next(m for m, _ in full[0] if m[0] == "relocate")
+    aimed = []
+    original = bp.action_views
+
+    def record(states, cols):
+        aimed.extend(cols["parent"])
+        return original(states, cols)
+
+    monkeypatch.setattr(bp, "action_views", record)
+    for move in (hop, wait, relocate, ("hop", hop[1], hop[2] + 1)):
+        aimed.clear()
+        expected = [[(m, p.ops) for m, p in work if m == move] for work in full]
+        selected = sp.batches(roots, 3, only=move)
+        assert [[(m, p.ops) for m, p in work] for work in selected] == expected
+        assert sorted(aimed) == [i for i, work in enumerate(expected) for _ in work]
+
+
+@oracle
 def test_a_stacked_hop_aims_each_action_and_lands_on_its_robot(session):
     root = sp.Node(session.bm)
     st = sp._state(session.bm)

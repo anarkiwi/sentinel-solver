@@ -176,3 +176,18 @@ def test_a_hops_later_actions_aim_at_the_stack_from_the_previous_facing(new_game
         assert steps[i] is None or len(steps[i]) == int(cols["k"][i]) + 2
     hops = [s for s, kind in zip(steps, cols["kind"]) if kind == bp.HOP and s]
     assert any(len(s) > 1 for s in hops)
+
+
+@pytest.mark.parametrize("threads", [1, 4])
+def test_claimed_rays_preserve_every_tile_cell_winner(new_game, monkeypatch, threads):
+    monkeypatch.setattr(bp.batch, "width", lambda: threads)
+    states = [new_game(number).state for number in (42, 335)]
+    grids = bp.landtable.lattice(coarse=True)
+    facing = bp.Board.of_states(states).aim_from()
+    actual = bp._landings(states, grids, facing)
+    all_pairs = bp.batch.landings(states, grids)
+    for state, aim, land, pair in zip(states, facing, actual, all_pairs):
+        expected = bp._Landings(state, *pair, grids, tuple(map(int, aim)))
+        np.testing.assert_array_equal(land.tiles, expected.tiles)
+        np.testing.assert_array_equal(land.tid, expected.tid)
+        np.testing.assert_array_equal(land.ray, expected.ray)
