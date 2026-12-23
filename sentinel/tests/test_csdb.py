@@ -2,6 +2,7 @@
 the model's board, and the download cache refuses a file that is not the pinned
 release."""
 
+import hashlib
 import io
 import os
 
@@ -23,9 +24,12 @@ def _quiet(_msg):
 def test_fetch_checks_the_cached_file(tmp_path):
     path = tmp_path / "x.d64"
     path.write_bytes(b"release")
-    assert csdb.fetch(path=str(path), sha256=csdb._sha256(b"release")) == b"release"
+    assert (
+        csdb.fetch(path=str(path), sha256=hashlib.sha256(b"release").hexdigest())
+        == b"release"
+    )
     with pytest.raises(RuntimeError):
-        csdb.fetch(path=str(path), sha256=csdb._sha256(b"other"))
+        csdb.fetch(path=str(path), sha256=hashlib.sha256(b"other").hexdigest())
 
 
 @needs_d64
@@ -49,12 +53,17 @@ def test_fetch_downloads_once_and_refuses_a_wrong_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(csdb.urllib.request, "urlopen", urlopen)
     path = str(tmp_path / "cache" / "x.d64")
-    want = csdb._sha256(b"release")
+    want = hashlib.sha256(b"release").hexdigest()
     for _ in range(2):
         assert csdb.fetch(URL, path, want, log=_quiet) == b"release"
     assert served == [URL]
     with pytest.raises(RuntimeError):
-        csdb.fetch(URL, str(tmp_path / "y.d64"), csdb._sha256(b"other"), log=_quiet)
+        csdb.fetch(
+            URL,
+            str(tmp_path / "y.d64"),
+            hashlib.sha256(b"other").hexdigest(),
+            log=_quiet,
+        )
     assert not os.path.exists(tmp_path / "y.d64")
 
 
@@ -81,7 +90,7 @@ def test_invalid_image_cannot_replace_the_cached_game(tmp_path):
 
 @needs_d64
 def test_release_program_includes_load_address():
-    assert csdb._sha256(csdb.prg(csdb.fetch())) == (
+    assert hashlib.sha256(csdb.prg(csdb.fetch())).hexdigest() == (
         "9b381e8c15a9299b73fc7bc9ff23ed5eb049e236bb236e510b94ab427da63c8a"
     )
 
