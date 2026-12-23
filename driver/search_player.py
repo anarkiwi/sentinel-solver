@@ -123,14 +123,24 @@ def move_program(st, kind, k, steps):
     return name, kbd_prog.compile_move(name, view, int(k), 0, _reuse(st, steps[0]))
 
 
+MOVE_KIND = {name: kind for kind, name in enumerate(bp.KINDS)}
+MOVE_KIND.update(relocate=bp.RELOCATE, finish=bp.RELOCATE)
 SWAPPABLE = {"absorb", "wait"}
 
 
-def batches(parents, branch):
-    """Per parent ``Node``, its ``[(move, program)]``, ``move`` ``(name, tile, k)``."""
+def batches(parents, branch, *, only=None):
+    """Per parent, compile the ranked moves matching an optional (name, tile, k)."""
     states = [_state(n.bm) for n in parents]
     imgs = np.stack([np.frombuffer(st.mem, dtype=np.uint8) for st in states])
     cols = bp.views(states, imgs, bp.Board.of_states(states), branch)
+    if only is not None:
+        name, (x, y), count = only
+        keep = (
+            (cols["kind"] == MOVE_KIND.get(name, -1))
+            & (cols["tile"] == x * mm.N + y)
+            & (cols["k"] == count)
+        )
+        cols = {key: values[keep] for key, values in cols.items()}
     out = [[] for _ in parents]
     for i, steps in enumerate(bp.action_views(states, cols)):
         if steps is None:
@@ -139,7 +149,9 @@ def batches(parents, branch):
             int(cols[c][i]) for c in ("parent", "kind", "tile", "k")
         )
         name, program = move_program(states[parent], kind, k, steps)
-        out[parent].append(((name, (tile // mm.N, tile % mm.N), k), program))
+        move = (name, (tile // mm.N, tile % mm.N), k)
+        if only is None or move == only:
+            out[parent].append((move, program))
     return out
 
 
@@ -435,10 +447,10 @@ class SearchPlayer:
         nodes = list(prefix)
         for move in moves[len(prefix) :]:
             bm = parent.bm.clone()
-            (work,) = batches([parent], mm.NUM_SLOTS)
-            program = next((p for m, p in work if m == move), None)
-            if program is None:
+            (work,) = batches([parent], mm.NUM_SLOTS, only=move)
+            if not work:
                 return None
+            program = work[0][1]
             facts = outcome_facts(prog.execute(bm, program), move)
             if facts["status"] != prog.HALT_OK:
                 return None

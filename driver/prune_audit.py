@@ -43,8 +43,8 @@ def record(landscape, max_actions=120, **knobs):
     forks, rows, chosen = [], {}, set()
     batches, select = sp.batches, sp.SearchPlayer._select
 
-    def batches_seen(parents, branch):
-        work = batches(parents, branch)
+    def batches_seen(parents, branch, *, only=None):
+        work = batches(parents, branch, only=only)
         for node, programs in zip(parents, work):
             st = sp._state(node.bm)  # pylint: disable=protected-access
             for move, _program in programs:

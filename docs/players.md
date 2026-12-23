@@ -25,10 +25,10 @@ line and searches again from where they leave it.
 
 | part | what it is |
 |---|---|
-| moves | `moves.views` over `moves.Board`: every candidate of every parent, each with the frame-cheapest keyboard view of its tile ([view selection](architecture.md#view-selection-viewspy)); `moves.action_views` re-aims each later action of a hop at the stack its creates leave |
+| moves | `moves.views` ranks candidates per parent. [View selection](architecture.md#view-selection-viewspy) keeps the least cursor drive per tile and aiming cell, breaking ties by ray index. `moves.action_views` aims each later hop action at the updated stack. |
 | expansion | each move one `kbd_prog.compile_move` program, priced first by `moves.best_case`: an upper bound on its objective keys (the eye follows from the move, hyperspace lands no higher than `player_z + 1`, a drain only lowers energy). Children are forked best bound first, one `prog.forks` (`run_forks`, `keep=True`) per parent per round, until `width` distinct survivors beat every unforked bound; what is left could not be kept, so the beam is the one forking every child gives (`check=True` forks every child and records any outcome above its bound) |
 | selection | `moves.keep_best(width)` under `moves.lexicographic`, ties to fewer frames; identity is the machine state (`machine_key`: RAM digest, cycle, registers, monitor state), so transpositions merge; a refused move (`status` not `HALT_OK`) is no child |
-| tightening | before playing, `SearchPlayer.tighten` swaps adjacent absorbs and waits among the committed moves when the plan, replayed on a fork up to the next hyperspace after them (whose landing is the PRNG's), ends no worse in key in fewer frames; a swapped plan is played up to that hyperspace and the rest searched again from where it lands |
+| tightening | `SearchPlayer.tighten` tries swapping adjacent absorbs and waits within the committed moves. Replay ranks all candidates but builds subsequent aims and programs only for the requested move. A swap must save frames without worsening the final key. The player searches again after the next hyperspace because the landing depends on the PRNG. |
 | execution | the committed moves are played on the session with the same programs (`prog.execute`) and each move's facts and machine key checked against the child that predicted it (`audit`, `lookahead_audit` in the run's JSON) |
 
 Each parent's expansion is memoized on its machine key and carried into the next search, so

@@ -8,7 +8,14 @@ the per-action views and :func:`keep_best` the order the search keeps children i
 import numpy as np
 
 from sentinel import actions, aimbatch, batch, landtable, memmap as mm
-from sentinel.views import BOULDER_H, EYE_EPS, ROBOT_EYE, _Landings, _Views
+from sentinel.views import (
+    BOULDER_H,
+    EYE_EPS,
+    ROBOT_EYE,
+    _Landings,
+    _Views,
+    _cursor_drive,
+)
 
 ABSORB, HOP, MOUNT, WAIT, RELOCATE = range(5)
 KINDS = ("absorb", "hop", "mount", "wait", "hyperspace")
@@ -309,9 +316,10 @@ def lattice_axes(ray, grids):
 
 def _landings(states, grids, aim_from):
     """:class:`_Landings` of every state on lattice ``grids``, one launch for the sweeps."""
+    pairs = batch.landings(states, grids, keep="cell", drive=_cursor_drive(grids))
     return [
         _Landings(st, rays, tiles, grids, (int(a[0]), int(a[1])))
-        for st, (rays, tiles), a in zip(states, batch.landings(states, grids), aim_from)
+        for st, (rays, tiles), a in zip(states, pairs, aim_from)
     ]
 
 
