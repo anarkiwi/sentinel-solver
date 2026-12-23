@@ -4,9 +4,14 @@ import argparse
 import re
 from pathlib import Path
 
-from stoneburner import exact_bundle
-from stoneburner.contract import decode, encode
-from stoneburner.exact import CENSORED, PAIRED, PROTOCOL
+from stoneburner import (
+    decode,
+    encode,
+    exact_bundle,
+    exact_plan,
+    native_witnesses,
+    pair_rows,
+)
 from tqdm import tqdm
 
 DIRECTIONS = {"won": "max", "frames": "min", "actions": "min"}
@@ -63,25 +68,24 @@ def plan_for(args):
         or min(args.boards) < 0
     ):
         raise ValueError("duplicate landscape or invalid action budget")
-    metrics = [
-        {"group": board, "key": metric, "role": "required"}
-        for board in boards
-        for metric in DIRECTIONS
-    ]
+    spec = exact_plan(
+        boards,
+        DIRECTIONS,
+        paired={"frames": "won", "actions": "won"},
+        censored=True,
+    )
     protocol = {
+        **spec["protocol"],
         "evaluator": args.evaluator,
         "adapter": "emu_suite-v3",
         "max_actions": args.max_actions,
-        PROTOCOL: DIRECTIONS,
-        CENSORED: True,
-        PAIRED: {"frames": "won", "actions": "won"},
     }
     return {
         "project": "sentinel-solver",
         "scope": args.scope,
         "protocol": protocol,
         "units": boards,
-        "coordinates": metrics,
+        "coordinates": spec["coordinates"],
         "gates": ["paired_suite"],
         "budget": args.budget,
     }
@@ -92,28 +96,16 @@ def prepare(args):
     plan = plan_for(args)
     base = _read(args.before, plan["units"], args.max_actions)
     trial = _read(args.after, plan["units"], args.max_actions)
-    measurements = {}
-    for key in tqdm(plan["units"], unit="board", desc="pairing"):
-        before, after = base[key], trial[key]
-        if before["enemies"] != after["enemies"]:
+    for key in tqdm(plan["units"], unit="board", desc="checking enemies"):
+        if base[key]["enemies"] != trial[key]["enemies"]:
             raise ValueError(f"enemy count differs on landscape {key}")
-        measurements[key] = {
-            name: [
-                None if row[name] is None else int(row[name]) for row in (before, after)
-            ]
-            for name in DIRECTIONS
-        }
     return {
         "directory": args.out,
         "plan": plan,
         "baseline": args.baseline,
         "candidate": args.candidate,
-        "measurements": measurements,
-        "witnesses": {
-            (board, name): [f"/native/before/{board}", f"/native/after/{board}"]
-            for board in plan["units"]
-            for name in DIRECTIONS
-        },
+        "measurements": pair_rows(base, trial, DIRECTIONS),
+        "witnesses": native_witnesses(plan["units"], DIRECTIONS),
         "gates": [{"key": "paired_suite", "verdict": "pass"}],
         "evidence": {"before": base, "after": trial},
     }

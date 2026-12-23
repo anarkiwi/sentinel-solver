@@ -16,7 +16,7 @@ build and limit metadata, so evaluator identity and action limits are operator
 attestations. Use archives only for exploration. For confirmation, run both
 arms afresh on disjoint boards with `--scope confirmation` and unchanged IDs.
 
-Register a fresh study for the v3 adapter with pystoneburner 0.2.0.
+Register a fresh study for the v3 adapter with pystoneburner 0.5.0.
 Each board must include `won`, `actions` and `frames`. An explicit JSON
 `null` for an unknown outcome makes all three comparisons untested.
 A known loss uses `false`. Costs may be `null` on either a lost or an
