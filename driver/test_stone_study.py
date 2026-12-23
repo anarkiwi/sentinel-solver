@@ -1,0 +1,85 @@
+"""Exercise archived and invalid search records."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from driver import emu_suite, stone_study
+
+
+@pytest.fixture
+def study(tmp_path):
+    source = Path(__file__).resolve().parents[1] / "docs/results/search.json"
+    args = stone_study.options(
+        [
+            str(source),
+            str(tmp_path / "trial"),
+            str(tmp_path / "out"),
+            "--boards",
+            *map(str, emu_suite.SUITE),
+            "--baseline",
+            "a",
+            "--candidate",
+            "b",
+            "--max-actions",
+            "120",
+            "--budget",
+            "5",
+            "--evaluator",
+            "fixed",
+        ]
+    )
+    return args, json.loads(source.read_text())
+
+
+def test_tradeoff(study):
+    args, rows = study
+    rows["0"]["actions"] += 3
+    rows["0"]["frames"] -= 5
+    rows["42"]["won"] = False
+    args.after.write_text(json.dumps(rows))
+    result = stone_study.prepare(args)
+    coords = {(r["group"], r["key"]): r for r in result["coordinates"]}
+    assert coords["0", "actions"]["delta"] == -3
+    assert coords["0", "frames"]["verdict"] == "gain"
+    assert coords["42", "won"]["verdict"] == "loss"
+    assert "delta" not in coords["42", "frames"]
+    assert result["plan"]["units"] == list(map(str, sorted(emu_suite.SUITE)))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"won": "error"},
+        {"actions": 0},
+        {"actions": 121},
+        {"frames": None},
+        {"enemies": 99},
+        {"preset": "other"},
+        {"digest": ""},
+    ],
+)
+def test_invalid(study, change):
+    args, rows = study
+    rows["0"].update(change)
+    args.after.write_text(json.dumps(rows))
+    with pytest.raises(ValueError):
+        stone_study.prepare(args)
+
+
+def test_missing(study):
+    args, rows = study
+    del rows["42"]
+    args.after.write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="cover"):
+        stone_study.prepare(args)
+
+
+def test_error_is_not_a_win():
+    with pytest.raises(ValueError, match="invalid outcome"):
+        emu_suite.summary({"landscape": 0, "won": "error", "trace": []}, "wide")
+    assert (
+        emu_suite.summary({"landscape": 0, "won": False, "trace": []}, "wide")["won"]
+        is False
+    )

@@ -35,6 +35,8 @@ def digest(trace):
 
 def summary(result, preset):
     """The committed record of one ``play_player`` result."""
+    if not isinstance(result.get("won"), bool):
+        raise ValueError(f"invalid outcome for landscape {result.get('landscape')}")
     return {
         "landscape": result["landscape"],
         "enemies": result.get("enemies"),
@@ -42,7 +44,7 @@ def summary(result, preset):
         "energy": result.get("final_energy"),
         "frames": result.get("frames"),
         "seconds": result.get("wall_seconds"),
-        "won": bool(result.get("won")),
+        "won": result["won"],
         "preset": preset,
         "digest": digest(result["trace"]),
     }
