@@ -324,10 +324,10 @@ a memory or PC predicate rather than a host clock.
 | container launch | `boot.tape_container`, `boot.connect` | `BinMon` connected via the bridge or Docker’s published port | relaunch (tape timing under warp can JAM the 6502) |
 | tape load | `boot.wait_for_load` | `SIG_BYTES A5 0B 85` readable at `SIG_ADDR $35A4` | retry the whole container, up to `attempts` |
 | snapshot | `save_boot_snapshot_if_missing` | `boot.vsf` written via `MON_CMD_DUMP` `0x41` | — |
-| title → code entry | `core.navigate` | three `SPACE` taps, then `CODE_PATCHES` applied at `$14DF`/`$2565`/`$2570` | — |
-| code entry | `core.navigate` | digits + RETURN; `landscape_from_digits` parses them as **hex** | — |
-| generation | `core._enter_play` leg 1, `_generated` | `$0C0A` non-zero — the player object is installed | `RuntimeError`: generation never installed a player |
-| preview → play | `core._enter_play` leg 2, `_in_play` | `$0CE4` bit7 released | `RuntimeError`: play never started |
+| title → code entry | `core.navigate` | one `SPACE` accepted at `$8D6C`, then the digit prompt at `$32E9` and `CODE_PATCHES` applied at `$14DF`/`$2565`/`$2570` | — |
+| code entry | `core.navigate` | at `$8D3A` press the key, retry an empty scan at `$8D6A`, release at `$8D6C`. `$0C52` selects the code prompt | — |
+| generation | `core._enter_play` | preview input at `$3572` with player energy in `$0C0A` | `RuntimeError`: generation never installed a player |
+| preview → play | `core._enter_play` | play loop `$363D`, then `$0CE4` bit7 clear at the raster marker | monitor error or `StateTimeout` |
 | play | `core.boot_and_play` / `GameSession` | the run ends; AVI finalized in a `finally` | — |
 
 The driver uses `vice_driver.BinMon` to save and restore `vice_code_entry.vsf`.
@@ -342,7 +342,7 @@ The same stack plays the CSDb release offline on vagrant-moses, a cycle-exact PA
 `emu.boot()` powers on with the real KERNAL/BASIC/CHARGEN, RUNs the release's PRG from
 BASIC's keyboard buffer, holds SPACE through its intro until the loader jumps to
 `$3F00`, and stops at the title's first keyboard read `$8D17`; `emu.enter(n)` drives
-`core.navigate` from there (three SPACE taps, `CODE_PATCHES`, digits, code, preview) and
+`core.navigate` from there (SPACE, `CODE_PATCHES`, digits, optional code, preview) and
 checks `verify_entry` object for object. Both are cached templates handed out as
 `clone()`s. `python -m driver.play_player 335 --emu` builds the `GameSession` from
 `emu.enter` and plays the [search player](players.md) on it; `sentinel.tests.csdb` builds
@@ -423,7 +423,7 @@ the marker arrivals, and a program ending on a step leaves the boundary test owe
 | `fine_cursor` | per pass x and y keys, the last axis's store PC, step; 160 passes, a timeout skips the pass |
 | `tap_action` | idle scan, press at the scan, run to `$967B`, want-flags `$0CE8..$0CEB`, settle to the next gated scan; 45 tries |
 | `run_frames` | step + `$9630` wait, `n` times |
-| `probe_settle` | 2 frames while `$0CE4` bit7, ≤ 8 times |
+| `probe_settle` | next gated scan if `$0CE4` bit7 is set |
 | `aim` + `fire` | the full aim with sights-off h/v reads, the settle, then sights on and the tap between frame reads |
 
 `kbd_prog.compile_move(kind, view, k, frames, reuse)` compiles a macro move for the search to

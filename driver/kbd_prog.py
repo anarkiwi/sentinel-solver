@@ -181,14 +181,12 @@ class Compiler:
             p.mov(k, n).label(loop).step().run(FRAME_PC, 6.0).djnz(k, loop)
 
     def probe_settle(self):
-        """Settle a redraw: two frames at a time while $0CE4 bit7 is set, eight times at most."""
+        """An active redraw ends when the full keyboard scan reopens."""
         p = self.p
-        loop, done = p.new(2)
-        with p.regs(1) as (n,):
-            p.mov(n, 8).label(loop)
-            p.ld(SCRATCH, A_PLOT).and_(SCRATCH, 0x80).beq(SCRATCH, 0, done)
-            self.run_frames(2)
-            p.djnz(n, loop).label(done)
+        done = p.new()
+        p.ld(SCRATCH, A_PLOT).bpl8(SCRATCH, done)
+        self.run_to_scan()
+        p.label(done)
 
     def now(self):
         """Record the frame count and the raster line."""
@@ -440,11 +438,9 @@ def compile_move(kind, view=None, k=0, frames=0, reuse=False):
         c.exits = (status, facts)
         if kind == "wait":
             c.run_frames(frames)
-        elif kind == "relocate":
+        elif kind in ("relocate", "finish"):
             with p.regs(1) as (a,):
                 c.tap_action("H", True, a)
-        elif kind == "finish":
-            _hyperspace_attempt(c)
         for i, (key, step) in enumerate(zip(keys, steps)):
             if (steps[i - 1][:2] == step[:2]) if i else reuse:
                 with p.regs(1) as (a,):
@@ -533,21 +529,6 @@ def move_facts(outcome):
             vals[out[i + 1]] = out[i + 2]
         i += 1 + ARITY[out[i]]
     return {name: vals[key] for name, key in MOVE_FACTS.items() if key in vals}
-
-
-def _hyperspace_attempt(c):
-    """``fire_hyperspace``'s attempt: H without a settle, then three frames at a time
-    until $0CDE bit6, 120 times at most."""
-    p = c.p
-    loop, done = p.new(2)
-    with p.regs(1) as (n,):
-        c.tap_action("H", False, n)
-        p.mov(n, 120).label(loop)
-        p.ld(SCRATCH, mm.LANDSCAPE_COMPLETE).and_(SCRATCH, 0x40).bne(SCRATCH, 0, done)
-        c.run_frames(3)
-        p.djnz(n, loop)
-        p.label(done).ld(n, mm.LANDSCAPE_COMPLETE)
-        c.val(V_DONE, n)
 
 
 def _view(key):

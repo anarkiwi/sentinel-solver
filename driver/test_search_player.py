@@ -431,7 +431,7 @@ def test_an_enemy_taken_sooner_bounds_the_line_better():
 
 
 OPENING_9795 = [("relocate", (9, 18), 0), ("hop", (5, 25), 1)]
-TREE, SHELL = ("absorb", (4, 27), 0), ("absorb", (6, 26), 0)
+TREE = ("absorb", (4, 27), 0)
 
 
 @oracle
@@ -439,9 +439,14 @@ def test_a_committed_plan_takes_the_cheaper_order_of_two_absorbs():
     from driver.play_player import emu_session
 
     player = sp.SearchPlayer(emu_session(9795, lambda _m: None).bm, log=print)
-    slow = player.replay(OPENING_9795 + [TREE, SHELL])
+    opening = player.replay(OPENING_9795)
+    assert opening
+    landing = sp._state(opening[0].bm).player_xy()
+    shell = ("absorb", tuple(landing), 0)
+    slow = player.replay(OPENING_9795 + [TREE, shell], opening)
+    assert slow
     tight = player.tighten(slow, 4)
-    assert [n.move for n in tight] == OPENING_9795 + [SHELL, TREE]
+    assert [n.move for n in tight] == OPENING_9795 + [shell, TREE]
     assert tight[-1].frames < slow[-1].frames and player.stats["swaps"] == 1
     assert sp.key_of(tight[-1]) >= sp.key_of(slow[-1])
     assert player.replay(OPENING_9795 + [("absorb", (0, 0), 0)]) is None

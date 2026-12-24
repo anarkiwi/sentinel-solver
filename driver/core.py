@@ -14,8 +14,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from vice_driver import keys
-from vice_driver.binmon import TAP_MODE_FIXED
+from vice_driver import keys, wait_for_state
 from sentinel import memmap as mm
 from driver import boot, clock, crt as crt_mod
 from driver import sentinel_state as gs
@@ -26,10 +25,13 @@ A_ENERGY = mm.PLAYER_ENERGY  # 0x0C0A, 6-bit
 A_ACTION_LATCH = 0x0CE4  # bit7 set mid-pan / queued-wrap (reject transient probes)
 
 MONITOR_DROP = (TimeoutError, OSError, ConnectionError)  # dropped-socket signatures
-_ENTER_CHUNK = 25  # emulated frames per landscape-entry poll
-_ENTER_POLLS = 160  # generation polls
-_ENTER_PLAY_POLLS = 40  # post-SPACE polls
-_ENTER_TAPS = 6  # SPACE taps offered to dismiss the preview
+SCAN_EMPTY = 0x8D6A  # No key detected in this matrix pass.
+KEY_ACCEPTED = 0x8D6C  # Matrix scan found a pressed key.
+DIGIT_INPUT = 0x32E9
+LANDSCAPE_SELECTED = 0x104D
+CODE_REQUIRED = 0x0C52
+PREVIEW_INPUT = 0x3572
+PLAY_LOOP = 0x363D
 
 
 # monitor resilience + full-image reads (shared by the entry nav and plan runner)
@@ -99,47 +101,47 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
     code-entry screen after the patches (landscape-agnostic: digits are typed after restore).
     """
 
-    def tap(name, hold=20, settle=40):
-        """Tap a chord, then step hold+settle EMULATED frames: VICE releases a
-        TAP_MODE_FIXED chord after ``hold`` frames and the menu consumes it within
-        ``settle``, so what the game sees cannot depend on warp or the host clock."""
-        robust(
-            bm,
-            log,
-            lambda: bm.keymatrix_tap(
-                [keys.lookup(name)], mode=TAP_MODE_FIXED, frames=hold
-            ),
-        )
-        clock.run_frames(bm, hold + settle)
+    def tap(name):
+        """Hold a menu key until the game acknowledges it, retrying only empty scans."""
+        row, col = keys.lookup(name)
+        bm.run_until_pc(boot.MENU_SCAN, timeout=20.0)
 
-    def tap_text(t):
-        for chord in keys.text_to_chords(t):
-            ks = [keys.lookup(n) for n in chord]
-            robust(
-                bm,
-                log,
-                lambda ks=ks: bm.keymatrix_tap(ks, mode=TAP_MODE_FIXED, frames=20),
-            )
-            clock.run_frames(bm, 45)
+        def scan():
+            bm.keymatrix_set([(row, col, 1)])
+            bm.wait_for_checkpoint(scan_end, timeout=5.0)
+            return bm.registers_get()[3]
 
+        try:
+            bm.checkpoint_toggle(scan_end, True)
+            wait_for_state(bm, scan, lambda pc: pc == KEY_ACCEPTED)
+        finally:
+            bm.keymatrix_set([(row, col, 0)])
+            bm.checkpoint_toggle(scan_end, False)
+
+    def enter_number(digits):
+        for digit in digits:
+            tap(digit)
+        tap("RETURN")
+
+    bm.auto_resume = False
     restored = False
     if snapshot_container and snapshot_host and os.path.exists(snapshot_host):
         try:
             log(f"restoring VICE snapshot {snapshot_host} (skipping tape boot)")
             robust(bm, log, lambda: bm.load_snapshot(snapshot_container))
-            # no bare exit(): a free-running resume lasts host-timed frames; run_frames is exact
-            bm.auto_resume = False
-            clock.run_frames(bm, 50)
             restored = True
         except Exception as e:
             log(f"  snapshot restore failed ({e}); falling back to full boot")
 
+    scan_end = bm.checkpoint_set(
+        SCAN_EMPTY, KEY_ACCEPTED, stop_when_hit=True, enabled=False
+    ).checknum
     if not restored:
         log("booting + loading (warp)...")
         if not boot.wait_for_load(bm, log):
-            log("  tape-load signature never appeared; menu may not respond")
-        for _ in range(3):
-            tap("SPACE", hold=30, settle=250)  # title -> code-entry screen
+            raise RuntimeError("title scan reached without resident game")
+        tap("SPACE")
+        bm.run_until_pc(DIGIT_INPUT, timeout=20.0)
         log("patching secret-code checks ($14DF/$2565/$2570)")
         for addr, data in CODE_PATCHES:
             robust(bm, log, lambda a=addr, d=data: bm.mem_set(a, d))
@@ -149,55 +151,30 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
                 robust(bm, log, lambda: bm.save_snapshot(snapshot_container))
             except Exception as e:
                 log(f"  snapshot save failed ({e}); continuing without it")
-    # from here every advance is an explicit run_frames: a free-running command is host-timed
-    bm.auto_resume = False
     log(f"typing landscape digits {typed_digits!r}")
-    tap_text(typed_digits)
-    tap("RETURN", hold=30, settle=150)
-    tap_text("00000000")
-    tap("RETURN", hold=30, settle=150)  # accepted code -> generate landscape + preview
+    enter_number(typed_digits)
+    bm.run_until_pc(LANDSCAPE_SELECTED, timeout=20.0)
+    if bm.mem_get(CODE_REQUIRED, CODE_REQUIRED)[0]:
+        enter_number("00000000")
     _enter_play(bm, tap, log)
 
 
-def _generated(bm):
-    """Landscape generation has finished: the ROM has installed the player object with
-    its starting energy (both $0B and $0C0A read 0 from the code-entry screen on).
-
-    Read HALTED: the poll must not advance the machine, or entry lands a host-timed
-    number of frames in and every later step inherits that phase."""
-    with bm.halted():
-        return bool(bm.mem_get(A_ENERGY, A_ENERGY)[0] & 0x3F)
-
-
-def _in_play(bm):
-    """The interactive play loop is running: the busy-plotting gate ($0CE4 bit7), held
-    SET across the code-entry menu, generation and the isometric preview, is released
-    the first time the foreground loop opens for input.  Read HALTED (see _generated).
-    """
-    with bm.halted():
-        return not bm.mem_get(A_ACTION_LATCH, A_ACTION_LATCH)[0] & 0x80
-
-
 def _enter_play(bm, tap, log):
-    """Land in the play loop after the secret-code RETURN, one leg per REAL predicate:
-    generation installs the player object, then SPACE dismisses the isometric preview
-    and the busy-plotting gate opens. Both legs are polled in EMULATED frames, so their
-    length cannot depend on warp."""
-    for _ in range(_ENTER_POLLS):
-        if _generated(bm):
-            break
-        clock.run_frames(bm, _ENTER_CHUNK)
-    else:
+    """Dismiss the rendered preview and stop at the first playable raster marker."""
+    bm.run_until_pc(PREVIEW_INPUT, timeout=80.0)
+    if not bm.mem_get(A_ENERGY, A_ENERGY)[0] & 0x3F:
         raise RuntimeError("landscape entry: generation never installed a player")
     log(f"  landscape generated (player slot {bm.mem_get(A_SLOT, A_SLOT)[0]})")
-    for _ in range(_ENTER_TAPS):
-        tap("SPACE", hold=25, settle=60)  # dismiss the isometric preview
-        for _ in range(_ENTER_PLAY_POLLS):
-            if _in_play(bm):
-                log("  in play loop ($0CE4 bit7 released)")
-                return
-            clock.run_frames(bm, _ENTER_CHUNK)
-    raise RuntimeError("landscape entry: play never started ($0CE4 bit7 held set)")
+    tap("SPACE")
+    bm.run_until_pc(PLAY_LOOP, timeout=80.0)
+    bm.run_until_pc(clock.FRAME_PC, timeout=5.0)
+    wait_for_state(
+        bm,
+        lambda: bm.mem_get(A_ACTION_LATCH, A_ACTION_LATCH)[0],
+        lambda latch: not latch & 0x80,
+        advance=lambda: clock.run_frames(bm, 1),
+    )
+    log("  in play loop ($0CE4 bit7 released)")
 
 
 class GameSession:
@@ -275,7 +252,6 @@ def boot_and_play(
                             bm.video_record(f"/renders/{video_name}")
                     except Exception as e:
                         log(f"  video_record failed: {e}")
-                    time.sleep(1.0)  # sleep-ok: VICE AVI encoder start, not the CPU
                 else:
                     log("-- NO_RECORD=1: skipping AVI (warp stays on) --")
 
@@ -284,15 +260,12 @@ def boot_and_play(
                 )
                 # finalize the AVI even on a raise: teardown mid-write leaves no frame index
                 try:
-
                     play_fn(session)
-                    time.sleep(1.5)  # sleep-ok: VICE AVI muxer drain, not the CPU
                 finally:
                     log("-- stopping AVI recording (finalize) --")
                     try:
                         if record:
                             bm.video_stop()
-                        time.sleep(1.5)  # sleep-ok: VICE AVI index flush, not the CPU
                     except Exception as e:
                         log(f"  video_stop failed: {e}")
                     result["wall_seconds"] = round(time.time() - t_start, 1)
@@ -306,7 +279,6 @@ def boot_and_play(
             if result.get("actions") or result.get("trace"):
                 result["divergence"] = result.get("divergence") or f"mid-run drop: {e}"
                 return result
-            time.sleep(2)  # sleep-ok: container relaunch backoff, no machine to poll
     result["divergence"] = f"could not boot into play after {boot_tries} tries"
     return result
 

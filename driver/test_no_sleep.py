@@ -6,9 +6,7 @@ with recording on/off. Waits belong on a PC or memory predicate (``driver.clock`
 """
 
 import ast
-import io
 import os
-import tokenize
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -22,18 +20,6 @@ LIVE_MODULES = [
     "driver/kbd_prog.py",
     "driver/search_player.py",
 ]
-
-MARKER = "sleep-ok:"
-
-# Every wall-clock wait allowed to remain, as (module, reason); matched EXACTLY, so a new one is a deliberate, reviewable act rather than a one-word bypass.
-PINNED = {
-    ("driver/boot.py", "tape-loader poll interval, no game code resident"),
-    ("driver/boot.py", "container relaunch backoff, no machine to poll"),
-    ("driver/core.py", "VICE AVI encoder start, not the CPU"),
-    ("driver/core.py", "VICE AVI muxer drain, not the CPU"),
-    ("driver/core.py", "VICE AVI index flush, not the CPU"),
-    ("driver/core.py", "container relaunch backoff, no machine to poll"),
-}
 
 
 def _root(attr):
@@ -76,36 +62,11 @@ def _sleep_calls(tree):
     return spans
 
 
-def _marked_reasons(src):
-    """{lineno: reason} per ``# sleep-ok: <reason>`` COMMENT token, so a string literal
-    holding the marker can never satisfy it."""
-    out = {}
-    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-        if tok.type == tokenize.COMMENT and MARKER in tok.string:
-            out[tok.start[0]] = tok.string.split(MARKER, 1)[1].strip()
-    return out
-
-
 def test_live_play_path_has_no_wall_clock_sleeps():
     root = os.path.dirname(HERE)
-    unmarked, found = [], set()
+    calls = []
     for rel in LIVE_MODULES:
         with open(os.path.join(root, rel)) as fh:
-            src = fh.read()
-        reasons = _marked_reasons(src)
-        for lo, hi in _sleep_calls(ast.parse(src)):
-            hits = [reasons[n] for n in range(lo, hi + 1) if reasons.get(n)]
-            if hits:
-                found.add((rel, hits[0]))
-            else:
-                unmarked.append(f"{rel}:{lo}")
-    assert not unmarked, (
-        "wall-clock sleep(s) in the live-play path -- drive the wait off a PC or a "
-        "memory predicate (driver.clock), or, for a genuinely out-of-machine wait, "
-        "mark it '# sleep-ok: <reason>' and pin it in driver/test_no_sleep.py "
-        "PINNED: " + ", ".join(unmarked)
-    )
-    assert found == PINNED, (
-        f"sleep-ok allowlist drifted; added={sorted(found - PINNED)} "
-        f"removed={sorted(PINNED - found)}"
-    )
+            tree = ast.parse(fh.read())
+        calls.extend(f"{rel}:{lo}" for lo, _ in _sleep_calls(tree))
+    assert not calls, "Use a PC or memory predicate for " + ", ".join(calls)

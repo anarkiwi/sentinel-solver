@@ -5,7 +5,7 @@ so we retry the whole container launch until a connection survives long enough f
 game code to be resident (wait_for_load signature). Returns a connected
 BinMon + the live ViceContainer; the caller closes both."""
 
-import os, sys, time
+import os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -22,20 +22,17 @@ SIG_BYTES = bytes([0xA5, 0x0B, 0x85])
 _BOOT_ATTEMPTS = 4  # container relaunches offered before a load JAM is fatal
 
 
+MENU_SCAN = 0x8D3A  # Previous key released, start scanning the matrix.
+
+
 def wait_for_load(bm, log=print):
-    """Poll RAM until the game is resident (SIG_BYTES present at SIG_ADDR).
-    The tape load is multi-stage and its timing under warp varies; polling a
-    signature is more reliable than a fixed sleep. Returns True if loaded."""
-    deadline = time.time() + 80.0
-    while time.time() < deadline:
-        try:
-            if bytes(bm.mem_get(SIG_ADDR, SIG_ADDR + 2)) == SIG_BYTES:
-                log(f"  load complete (sig at ${SIG_ADDR:04x})")
-                return True
-        except Exception:
-            pass
-        time.sleep(2.0)  # sleep-ok: tape-loader poll interval, no game code resident
-    return False
+    """Stop at the title keyboard scan and verify the resident game signature."""
+    bm.auto_resume = False
+    bm.run_until_pc(MENU_SCAN, timeout=80.0)
+    if bytes(bm.mem_get(SIG_ADDR, SIG_ADDR + len(SIG_BYTES) - 1)) != SIG_BYTES:
+        return False
+    log(f"  load complete (sig at ${SIG_ADDR:04x})")
+    return True
 
 
 BOOT_VSF_NAME = "boot.vsf"
@@ -129,7 +126,6 @@ def boot_loaded(log=print, record_mount=None):
             container.stop()
         except Exception:
             pass
-        time.sleep(2)  # sleep-ok: container relaunch backoff, no machine to poll
     raise RuntimeError(
         f"boot_loaded failed after {_BOOT_ATTEMPTS} attempts (last={last})"
     )

@@ -1,6 +1,6 @@
 """Boot snapshot caching across VICE sessions."""
 
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 import pytest
 from vice_driver import BinMon
 
@@ -62,3 +62,42 @@ def test_unusable_connection_is_closed(monkeypatch):
         boot.connect(Mock(), print)
     constructor.assert_called_once_with("vice", 12345)
     bm.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("signature", [boot.SIG_BYTES, bytes(3)])
+def test_load_verifies_the_signature_at_the_keyboard_scan(signature):
+    bm = Mock(spec=BinMon)
+    bm.mem_get.return_value = signature
+    assert boot.wait_for_load(bm) is (signature == boot.SIG_BYTES)
+    assert bm.auto_resume is False
+    assert bm.method_calls == [
+        call.run_until_pc(boot.MENU_SCAN, timeout=80.0),
+        call.mem_get(boot.SIG_ADDR, boot.SIG_ADDR + len(boot.SIG_BYTES) - 1),
+    ]
+
+
+def test_load_propagates_a_dropped_monitor():
+    bm = Mock(spec=BinMon)
+    bm.run_until_pc.side_effect = ConnectionError("loader JAM")
+    with pytest.raises(ConnectionError, match="loader JAM"):
+        boot.wait_for_load(bm)
+    bm.mem_get.assert_not_called()
+
+
+def test_boot_retries_on_jam_and_invalid_signature(tmp_path, monkeypatch):
+    tap = tmp_path / "game.tap"
+    tap.touch()
+    monkeypatch.setattr(boot, "TAP", str(tap))
+    containers = [Mock() for _ in range(3)]
+    monitors = [Mock(spec=BinMon) for _ in containers]
+    monitors[0].run_until_pc.side_effect = ConnectionError("JAM")
+    monitors[1].mem_get.return_value = bytes(3)
+    monitors[2].mem_get.return_value = boot.SIG_BYTES
+    monkeypatch.setattr(boot, "tape_container", Mock(side_effect=containers))
+    monkeypatch.setattr(boot, "connect", Mock(side_effect=monitors))
+    assert boot.boot_loaded(record_mount=tmp_path) == (containers[2], monitors[2])
+    for container, monitor in zip(containers[:2], monitors[:2]):
+        monitor.close.assert_called_once()
+        container.stop.assert_called_once()
+    monitors[2].save_snapshot.assert_called_once_with("/renders/boot.vsf")
+    containers[2].stop.assert_not_called()
