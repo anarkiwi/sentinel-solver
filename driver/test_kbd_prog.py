@@ -217,3 +217,16 @@ def test_a_pan_begun_inside_a_pass_takes_one_notch_like_the_interactive_driver(s
             bm.mem_get(mm.OBJECTS_H_ANGLE + me, mm.OBJECTS_H_ANGLE + me)[0]
             == (h + 8) & 0xFF
         )
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_probe_only_waits_for_a_gated_scan_during_redraw(busy, monkeypatch):
+    bm, _ = _redraw()
+    bm.run_until_pc(REDRAW_AT + 6 if busy else CLEARED, timeout=1.0)
+    monkeypatch.setattr(KbdDriver, "PC_IRQ_SCAN", TARGET)
+    c = Compiler()
+    c.probe_settle()
+    (native, ns), (interpreted, state) = _both(bm, c.p)
+    assert native == interpreted and ns == state
+    assert native.code == prog.HALT_OK
+    assert ns[0][2][3] == (TARGET if busy else CLEARED)

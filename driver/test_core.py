@@ -42,7 +42,6 @@ def test_play_finalizes_video_before_closing_the_monitor(
     monkeypatch.setattr(core.boot, "tape_container", lambda *_: nullcontext())
     monkeypatch.setattr(core.boot, "connect", lambda *_: bm)
     monkeypatch.setattr(core, "navigate", Mock())
-    monkeypatch.setattr(core.time, "sleep", Mock())
     played = Mock()
     result = core.boot_and_play(
         tape, tmp_path, "0042", "game.avi", print, played, {}, crt=crt
@@ -59,3 +58,80 @@ def test_play_finalizes_video_before_closing_the_monitor(
         call.video_stop(),
         call.close(),
     ]
+
+
+@pytest.mark.parametrize("digits,restored", [("0000", False), ("1442", True)])
+def test_menu_keys_wait_for_the_game_scan_and_release(
+    tmp_path, monkeypatch, digits, restored
+):
+    bm = Mock(spec=BinMon)
+    snapshot = tmp_path / "menu.vsf"
+    if restored:
+        snapshot.touch()
+    latch = iter((0x80, 0x80, 0))
+    values = {
+        core.boot.SIG_ADDR: core.boot.SIG_BYTES,
+        core.CODE_REQUIRED: bytes([int(digits != "0000")]),
+        core.A_ENERGY: b"\x0a",
+        core.A_SLOT: b"\x3e",
+    }
+
+    def read(start, _end):
+        if start == core.A_ACTION_LATCH:
+            return bytes([next(latch)])
+        return values[start]
+
+    bm.mem_get.side_effect = read
+    bm.registers_get.return_value = {3: core.KEY_ACCEPTED}
+    bm.checkpoint_set.return_value.checknum = 7
+    advance = Mock()
+    monkeypatch.setattr(core.clock, "run_frames", advance)
+    core.navigate(bm, digits, print, "/renders/menu.vsf", snapshot)
+    presses = [] if restored else ["SPACE"]
+    presses.extend([*digits, "RETURN"])
+    if digits != "0000":
+        presses.extend([*"00000000", "RETURN"])
+    presses.append("SPACE")
+    assert bm.keymatrix_set.call_args_list == [
+        call([(*core.keys.lookup(name), down)]) for name in presses for down in (1, 0)
+    ]
+    for i, event in enumerate(bm.method_calls):
+        if event[0] == "keymatrix_set" and event.args[0][0][2]:
+            assert bm.method_calls[i - 2].args == (core.boot.MENU_SCAN,)
+            assert bm.method_calls[i - 1] == call.checkpoint_toggle(7, True)
+            assert bm.method_calls[i + 1] == call.wait_for_checkpoint(7, timeout=5.0)
+    bm.checkpoint_set.assert_called_once_with(
+        core.SCAN_EMPTY, core.KEY_ACCEPTED, stop_when_hit=True, enabled=False
+    )
+    bm.checkpoint_toggle.assert_called_with(7, False)
+    assert advance.call_args_list == [call(bm, 1), call(bm, 1)]
+    assert bm.auto_resume is False
+
+
+def test_failed_menu_scan_releases_the_key():
+    bm = Mock(spec=BinMon)
+    bm.mem_get.return_value = core.boot.SIG_BYTES
+
+    bm.registers_get.return_value = {3: core.SCAN_EMPTY}
+    bm.wait_for_checkpoint.side_effect = [None, TimeoutError("no key accepted")]
+    with pytest.raises(TimeoutError, match="no key accepted"):
+        core.navigate(bm, "0000")
+    assert bm.keymatrix_set.call_args_list == [
+        call([(*core.keys.lookup("SPACE"), down)]) for down in (1, 1, 0)
+    ]
+
+
+def test_invalid_load_stops_before_typing():
+    bm = Mock(spec=BinMon)
+    bm.mem_get.return_value = bytes(3)
+    with pytest.raises(RuntimeError, match="without resident game"):
+        core.navigate(bm, "0042")
+    bm.keymatrix_set.assert_not_called()
+
+
+def test_empty_preview_stops_before_dismissal():
+    bm, tap = Mock(spec=BinMon), Mock()
+    bm.mem_get.return_value = b"\xc0"
+    with pytest.raises(RuntimeError, match="generation never installed"):
+        core._enter_play(bm, tap, print)
+    tap.assert_not_called()
