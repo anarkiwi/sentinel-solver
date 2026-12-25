@@ -7,6 +7,7 @@ from unittest.mock import Mock, call
 
 import pytest
 from vice_driver import BinMon
+from vice_driver.binmon import BinmonError, BinmonTimeout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -159,3 +160,41 @@ def test_live_image_is_one_halted_read_of_the_address_space():
     )
     assert core.live_image(bm) == mem
     assert resumed == [False] and bm.auto_resume
+
+
+@pytest.mark.parametrize(
+    "error, probed",
+    [
+        (BinmonTimeout("no response from the emulator"), 0),
+        (ConnectionResetError("reset"), 0),
+        (BinmonError("socket closed by emulator"), 2),
+    ],
+)
+def test_robust_reconnects_and_retries_a_dropped_connection(error, probed):
+    bm = Mock(spec=BinMon)
+    bm.ping.side_effect = BinmonError("socket closed by emulator")
+    op = Mock(side_effect=[error, error, "done"])
+    log = Mock()
+    assert core.robust(bm, log, op) == "done"
+    assert op.call_count == 3
+    assert bm.connect.call_count == 2
+    assert bm.ping.call_count == probed
+
+
+def test_robust_raises_a_command_error_at_once():
+    bm = Mock(spec=BinMon)
+    op = Mock(side_effect=BinmonError("opcode 0x42 returned err 0x80"))
+    with pytest.raises(BinmonError, match="err 0x80"):
+        core.robust(bm, Mock(), op)
+    op.assert_called_once()
+    bm.ping.assert_called_once()
+    bm.connect.assert_not_called()
+
+
+def test_robust_gives_up_on_a_connection_that_stays_dropped():
+    bm = Mock(spec=BinMon)
+    op = Mock(side_effect=BinmonTimeout("no response from the emulator"))
+    with pytest.raises(BinmonTimeout):
+        core.robust(bm, Mock(), op)
+    assert op.call_count == 5
+    assert bm.connect.call_count == 4
