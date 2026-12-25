@@ -8,7 +8,7 @@ the cursor drive, and :class:`_Views` answers per-tile view queries on one board
 import os
 
 import numpy as np
-from numba import njit
+from gateburner.kernels import host
 
 from sentinel import (
     aimcost,
@@ -180,7 +180,7 @@ def _group_min(rays, tiles, drive_of, ncell, rb, db):
     return _group_min_jit(rays, tiles, drive_of, ncell, rb, db, table)
 
 
-@njit(cache=True)
+@host
 def _group_min_jit(rays, tiles, drive_of, ncell, rb, db, table):
     """:func:`_group_min` over the cleared dense ``table``."""
     slots = np.empty(min(rays.size, table.size), dtype=np.int64)

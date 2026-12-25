@@ -6,7 +6,8 @@ and the index of its board image in the launch's image stack).
 
 import numba
 import numpy as np
-from numba import njit, prange
+from gateburner.kernels import host
+from numba import prange
 
 from sentinel import memmap as mm, objmodel
 from sentinel.kern import spec
@@ -141,7 +142,7 @@ def scratch(slots):
     )
 
 
-@njit(cache=True, parallel=True)
+@host(parallel=True)
 def render_many(mems, jobs, vis, model, scr, out):
     """``out[j]`` <- :func:`render_cycles` of ``jobs[j]`` over its image
     ``mems[jobs[j, J_MEM]]`` and table ``vis[jobs[j, J_VIS]]``, one slot of ``scr`` per
@@ -189,7 +190,7 @@ def render_many(mems, jobs, vis, model, scr, out):
             )
 
 
-@njit(cache=True)
+@host
 def render_serial(mems, jobs, vis, model, scr, out):
     """:func:`render_many` on the calling thread and the first slot of ``scr``: the
     launch a lone job should not pay for."""

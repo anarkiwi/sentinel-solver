@@ -6,15 +6,10 @@
 
 import numpy as np
 
-from sentinel import jitcache
-
-jitcache.install()  # must precede numba: the cache key carries the cost constants
-
-from sentinel.kern import spec  # noqa: E402
-
-from sentinel import memmap as mm, passcost, writeweight  # noqa: E402
+from sentinel import memmap as mm, passcost, writeweight
+from sentinel.kern import spec
 from sentinel.relative import _ARCTAN_LO, _ARCTAN_HI, _HYP
-from sentinel.los_jit import (  # noqa: E402
+from sentinel.los_jit import (
     march,
     LOS_CLEAR,
     _vsin_cos,
@@ -29,7 +24,7 @@ ARCTAN_LO = np.array(_ARCTAN_LO, dtype=np.int64)
 ARCTAN_HI = np.array(_ARCTAN_HI, dtype=np.int64)
 HYP = np.array(_HYP, dtype=np.int64)
 
-# Addresses and tuning constants, inlined as njit-visible globals.
+# Addresses and tuning constants, inlined as kernel-visible globals.
 _OFLAGS = mm.OBJECTS_FLAGS
 _OVANGLE = mm.OBJECTS_V_ANGLE
 _OX = mm.OBJECTS_X

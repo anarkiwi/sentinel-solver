@@ -6,21 +6,10 @@ vertical buffer, `$2EE4`/`$3002`/`$30BD` rasterise the edges into `$AD00`/`$AE00
 """
 
 import numpy as np
+from gateburner.kernels import host
 
 from sentinel import passcost
 from sentinel.kern import spec
-
-try:  # ``njit`` only for the allocating wrappers; the kernels are specs
-    from numba import njit
-except ImportError:  # pragma: no cover - numba absent
-
-    def njit(*_args, **_kwargs):
-        """No-op stand-in for numba's decorator."""
-        return lambda fn: fn
-
-
-DEVICE_TABLES = True  # kern._cuda_module binds this module's tables as device arrays
-
 
 # $2D15 triangle_corner_tile_delta_table as the corner it picks, indexed [triangle two][$0045]; a tile's corners are 0 = (col,row), 1 = (col,row+1), 2 = (col+1,row+1), 3 = (col+1,row).
 TRI_THIRD = np.array(((2, 3), (0, 1)), dtype=np.int64)
@@ -81,6 +70,137 @@ F_N = 4
 QUAD, TRI_ONE, TRI_TWO = 0, 1, 2
 T_BYTE, T_PARITY, T_CORNER = 0, 1, 2  # tiles[] columns: 4 corners x (xlo,xhi,ylo,yhi)
 TILE_COLS = T_CORNER + 16
+
+
+@spec
+def _wide_area(area_v, area_h):
+    """set_wide_line_store_ops_and_edge $31A4: what this area stores, and its cycles.
+
+    Returns (mode, cycles): -1 nothing, 0 the line's own column, 1 the area's edge.
+    """
+    if area_v:
+        return -1, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA_OUT
+    if area_h == 0:
+        return 0, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA
+    if area_h & 0x80:
+        return 1, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA_LEFT
+    return 2, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA_RIGHT
+
+
+@spec
+def _wide_edge(left, right, tab, y0hi, y0lo, x0, x1, xh0, xh1, dlo, rows):
+    """process_wide_line $30BD: the DDA for a line that leaves the inner area, whose
+    store is self-modified per area to skip the row, plot the line, or plot the edge."""
+    cyc = passcost.WIDE_HEAD + passcost.WIDE_SLOPE
+    dxl = (x0 - x1) & 0xFF
+    dxh = (xh0 - xh1 - (1 if x0 < x1 else 0)) & 0xFF
+    if dxh & 0x80:  # $30CA: ensure the delta is positive and step right
+        dx = (-((dxh << 8) | dxl)) & 0xFF
+        step, wrap = 1, 0x00
+        cyc += passcost.WIDE_DIR_NEG
+    else:
+        dx = dxl
+        step, wrap = -1, 0xFF
+        cyc += passcost.WIDE_DIR
+    tabv = right if tab else left
+    area_v = y0hi
+    area_h = xh0
+    mode, acyc = _wide_area(area_v, area_h)
+    cyc += acyc
+    row = y0lo
+    if area_v:  # $30F6/$3150: the line starts above this area, so skip its first row
+        cyc += passcost.WIDE_AREA_INY
+        row = (row + 1) & 0xFF
+    x = x0
+    steep = dx < dlo
+    if steep:
+        rows[R_N_WSTEEP] += 1
+        cyc += passcost.WIDE_STEEP_SETUP
+        n = (dlo + 1) & 0xFF
+        acc = ((dlo >> 1) ^ 0xFF) & 0xFF
+    else:
+        rows[R_N_WSHALLOW] += 1
+        cyc += passcost.WIDE_SHALLOW_SETUP
+        n = (dx + 1) & 0xFF
+        acc = ((dx >> 1) ^ 0xFF) & 0xFF
+    guard = 0
+    while guard < 4096:
+        guard += 1
+        if mode == 0:  # $311F/$317E STX: the line's own column
+            tabv[row] = x
+            rows[2] = 0
+        elif mode > 0:  # $8C STY: the area edge, 0 to the left and $FF to the right
+            tabv[row] = 0 if mode == 1 else 0xFF
+            rows[2] = 0
+        if steep:
+            cyc += passcost.WIDE_STEEP_ROW
+            row = (row - 1) & 0xFF
+            if row == 0:  # $3125 into move_to_next_area_of_wide_steep_line
+                cyc += passcost.WIDE_STEEP_AREA_V
+                area_v = (area_v - 1) & 0xFF
+                if area_v & 0x80:
+                    cyc += passcost.WIDE_LEAVE_AREA
+                    break
+                if area_v == 0:
+                    cyc += passcost.WIDE_STEEP_AREA_BACK
+                    row = 0xFF
+                    mode, acyc = _wide_area(area_v, area_h)
+                    cyc += acyc
+                else:
+                    cyc += passcost.WIDE_AREA_ON
+            n -= 1
+            if n == 0:
+                cyc += passcost.WIDE_LEAVE
+                break
+            cyc += passcost.WIDE_TAIL
+            cyc += passcost.WIDE_STEEP_STEP  # $3113 process_wide_steep_line_loop
+            rows[R_WIDE_STEEP] += 1
+            s = acc + dx  # $311C CLCs every lap, so no carry comes in
+            acc = s & 0xFF
+            if s > 0xFF:
+                cyc += passcost.WIDE_STEEP_COLUMN
+                acc = (acc - dlo) & 0xFF
+                x = (x + step) & 0xFF
+                if x == wrap:  # $311A CPX $0076: the line crossed into the next area
+                    cyc += passcost.WIDE_STEEP_AREA_H
+                    area_h = (area_h + step) & 0xFF
+                    mode, acyc = _wide_area(area_v, area_h)
+                    cyc += acyc
+            continue
+        cyc += passcost.WIDE_SHALLOW_STORE
+        n -= 1
+        if n == 0:  # $3183 BNE not taken: the line is done, $316D never runs again
+            cyc += passcost.WIDE_LEAVE
+            break
+        cyc += passcost.WIDE_TAIL
+        cyc += passcost.WIDE_SHALLOW_STEP  # $316D the shallow loop's own column step
+        rows[R_WIDE_SHALLOW] += 1
+        x = (x + step) & 0xFF
+        if x == wrap:
+            cyc += passcost.WIDE_SHALLOW_AREA_H
+            area_h = (area_h + step) & 0xFF
+            mode, acyc = _wide_area(area_v, area_h)
+            cyc += acyc
+        s = acc + dlo  # $3170 CLCs every lap, so no carry comes in
+        acc = s & 0xFF
+        if s > 0xFF:
+            cyc += passcost.WIDE_SHALLOW_ROW
+            acc = (acc - dx) & 0xFF
+            row = (row - 1) & 0xFF
+            if row == 0:
+                cyc += passcost.WIDE_SHALLOW_AREA_V
+                area_v = (area_v - 1) & 0xFF
+                if area_v & 0x80:
+                    cyc += passcost.WIDE_LEAVE_AREA
+                    break
+                if area_v == 0:
+                    cyc += passcost.WIDE_SHALLOW_AREA_BACK
+                    row = 0xFF
+                    mode, acyc = _wide_area(area_v, area_h)
+                    cyc += acyc
+                else:
+                    cyc += passcost.WIDE_AREA_ON
+    return cyc
 
 
 @spec
@@ -284,137 +404,6 @@ def _edge(
         elif store_flat:
             tabv[row] = x
             cyc += passcost.SHALLOW_STORE
-    return cyc
-
-
-@spec
-def _wide_area(area_v, area_h):
-    """set_wide_line_store_ops_and_edge $31A4: what this area stores, and its cycles.
-
-    Returns (mode, cycles): -1 nothing, 0 the line's own column, 1 the area's edge.
-    """
-    if area_v:
-        return -1, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA_OUT
-    if area_h == 0:
-        return 0, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA
-    if area_h & 0x80:
-        return 1, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA_LEFT
-    return 2, passcost.WIDE_AREA_CALL + passcost.WIDE_AREA_RIGHT
-
-
-@spec
-def _wide_edge(left, right, tab, y0hi, y0lo, x0, x1, xh0, xh1, dlo, rows):
-    """process_wide_line $30BD: the DDA for a line that leaves the inner area, whose
-    store is self-modified per area to skip the row, plot the line, or plot the edge."""
-    cyc = passcost.WIDE_HEAD + passcost.WIDE_SLOPE
-    dxl = (x0 - x1) & 0xFF
-    dxh = (xh0 - xh1 - (1 if x0 < x1 else 0)) & 0xFF
-    if dxh & 0x80:  # $30CA: ensure the delta is positive and step right
-        dx = (-((dxh << 8) | dxl)) & 0xFF
-        step, wrap = 1, 0x00
-        cyc += passcost.WIDE_DIR_NEG
-    else:
-        dx = dxl
-        step, wrap = -1, 0xFF
-        cyc += passcost.WIDE_DIR
-    tabv = right if tab else left
-    area_v = y0hi
-    area_h = xh0
-    mode, acyc = _wide_area(area_v, area_h)
-    cyc += acyc
-    row = y0lo
-    if area_v:  # $30F6/$3150: the line starts above this area, so skip its first row
-        cyc += passcost.WIDE_AREA_INY
-        row = (row + 1) & 0xFF
-    x = x0
-    steep = dx < dlo
-    if steep:
-        rows[R_N_WSTEEP] += 1
-        cyc += passcost.WIDE_STEEP_SETUP
-        n = (dlo + 1) & 0xFF
-        acc = ((dlo >> 1) ^ 0xFF) & 0xFF
-    else:
-        rows[R_N_WSHALLOW] += 1
-        cyc += passcost.WIDE_SHALLOW_SETUP
-        n = (dx + 1) & 0xFF
-        acc = ((dx >> 1) ^ 0xFF) & 0xFF
-    guard = 0
-    while guard < 4096:
-        guard += 1
-        if mode == 0:  # $311F/$317E STX: the line's own column
-            tabv[row] = x
-            rows[2] = 0
-        elif mode > 0:  # $8C STY: the area edge, 0 to the left and $FF to the right
-            tabv[row] = 0 if mode == 1 else 0xFF
-            rows[2] = 0
-        if steep:
-            cyc += passcost.WIDE_STEEP_ROW
-            row = (row - 1) & 0xFF
-            if row == 0:  # $3125 into move_to_next_area_of_wide_steep_line
-                cyc += passcost.WIDE_STEEP_AREA_V
-                area_v = (area_v - 1) & 0xFF
-                if area_v & 0x80:
-                    cyc += passcost.WIDE_LEAVE_AREA
-                    break
-                if area_v == 0:
-                    cyc += passcost.WIDE_STEEP_AREA_BACK
-                    row = 0xFF
-                    mode, acyc = _wide_area(area_v, area_h)
-                    cyc += acyc
-                else:
-                    cyc += passcost.WIDE_AREA_ON
-            n -= 1
-            if n == 0:
-                cyc += passcost.WIDE_LEAVE
-                break
-            cyc += passcost.WIDE_TAIL
-            cyc += passcost.WIDE_STEEP_STEP  # $3113 process_wide_steep_line_loop
-            rows[R_WIDE_STEEP] += 1
-            s = acc + dx  # $311C CLCs every lap, so no carry comes in
-            acc = s & 0xFF
-            if s > 0xFF:
-                cyc += passcost.WIDE_STEEP_COLUMN
-                acc = (acc - dlo) & 0xFF
-                x = (x + step) & 0xFF
-                if x == wrap:  # $311A CPX $0076: the line crossed into the next area
-                    cyc += passcost.WIDE_STEEP_AREA_H
-                    area_h = (area_h + step) & 0xFF
-                    mode, acyc = _wide_area(area_v, area_h)
-                    cyc += acyc
-            continue
-        cyc += passcost.WIDE_SHALLOW_STORE
-        n -= 1
-        if n == 0:  # $3183 BNE not taken: the line is done, $316D never runs again
-            cyc += passcost.WIDE_LEAVE
-            break
-        cyc += passcost.WIDE_TAIL
-        cyc += passcost.WIDE_SHALLOW_STEP  # $316D the shallow loop's own column step
-        rows[R_WIDE_SHALLOW] += 1
-        x = (x + step) & 0xFF
-        if x == wrap:
-            cyc += passcost.WIDE_SHALLOW_AREA_H
-            area_h = (area_h + step) & 0xFF
-            mode, acyc = _wide_area(area_v, area_h)
-            cyc += acyc
-        s = acc + dlo  # $3170 CLCs every lap, so no carry comes in
-        acc = s & 0xFF
-        if s > 0xFF:
-            cyc += passcost.WIDE_SHALLOW_ROW
-            acc = (acc - dx) & 0xFF
-            row = (row - 1) & 0xFF
-            if row == 0:
-                cyc += passcost.WIDE_SHALLOW_AREA_V
-                area_v = (area_v - 1) & 0xFF
-                if area_v & 0x80:
-                    cyc += passcost.WIDE_LEAVE_AREA
-                    break
-                if area_v == 0:
-                    cyc += passcost.WIDE_SHALLOW_AREA_BACK
-                    row = 0xFF
-                    mode, acyc = _wide_area(area_v, area_h)
-                    cyc += acyc
-                else:
-                    cyc += passcost.WIDE_AREA_ON
     return cyc
 
 
@@ -884,13 +873,13 @@ def tile_cycles(tiles, i, s4b, s66, sect, bufs, top, bot, left, right, work):
     return cyc, sect
 
 
-@njit(cache=True)
+@host
 def edge_tables():
     """The never-cleared $AD00/$AE00 pair a whole plot_world pass shares."""
     return np.zeros(256, dtype=np.int64), np.zeros(256, dtype=np.int64)
 
 
-@njit(cache=True)
+@host
 def tile_workspace():
     """Scratch for the terrain side of one pass: four corners and the $2D6C list."""
     return (
@@ -924,7 +913,7 @@ def fill_pass(tiles, ntiles, s4b, s66, sect0, bufs, top, bot, left, right, work)
     return cyc
 
 
-@njit(cache=True)
+@host
 def fill_cycles(tiles, ntiles, s4b, s66, sect0, bufs, top, bot):
     """:func:`fill_pass` on fresh scratch."""
     left, right = edge_tables()

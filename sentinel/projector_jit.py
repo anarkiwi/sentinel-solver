@@ -6,7 +6,7 @@ bit-exact reference and the numba-absent fallback, as :mod:`sentinel.los_jit` do
 """
 
 import numpy as np
-from numba import njit
+from gateburner.kernels import host
 
 from sentinel import memmap as mm, passcost
 from sentinel.kern import spec
@@ -20,8 +20,7 @@ from sentinel.sight_jit import (
     _wcycles,
 )
 
-# Object-array bases in the full image, inlined so the njit code needs no Python object.
-DEVICE_TABLES = True  # kern._cuda_module binds this module's tables as device arrays
+# Object-array bases in the full image, inlined so the kernels need no Python object.
 _OFLAGS = mm.OBJECTS_FLAGS
 _OX = mm.OBJECTS_X
 _OY = mm.OBJECTS_Y
@@ -36,7 +35,7 @@ _FILL_COLS = (
     18  # rendercost.TILE_COLS: tile byte, parity, four corners of xlo/xhi/ylo/yhi
 )
 
-# $2845's own branch costs, inlined as njit globals (see passcost.EXAM_*).
+# $2845's own branch costs, inlined as kernel globals (see passcost.EXAM_*).
 _EX_CALL = passcost.EXAM_CALL
 _EX_ENTRY_TRIG = passcost.EXAM_ENTRY_TRIG
 _EX_HEAD = passcost.EXAM_HEAD
@@ -174,6 +173,23 @@ _P_ROW_BACK_EMPTY = passcost.PLOT_ROW_BACK_EMPTY
 
 
 @spec
+def _tile_height(mem, x, y):
+    """projector._tile_height: ($28E9) height, tile byte and object levels walked."""
+    b = _tile_byte(mem, x, y)
+    if b < _OBJECT_TILE:
+        return b >> 4, b, 0
+    slot = b & 0x3F
+    levels = 1
+    for _ in range(_NUM_SLOTS):
+        flags = int(mem[_OFLAGS + slot])
+        if flags < 0x40:  # $28FA CMP #$40: this level is on the ground
+            break
+        slot = flags & 0x3F
+        levels += 1
+    return int(mem[_OZHEIGHT + slot]), b, levels
+
+
+@spec
 def _ground(mem, x, y):
     """terrain.resolve_ground: (height, slope) at (x,y).  An object tile resolves to the
     bottommost stacked object's z_height with slope 0."""
@@ -299,7 +315,7 @@ def occlusion_into(mem, observer, tz, mz, raw, vis):
                 vis[y, x] = 1
 
 
-@njit(cache=True)
+@host
 def occlusion_table(mem, observer):
     """:func:`occlusion_into` on fresh scratch -> uint8[32,32]."""
     tz = np.zeros((_N, _N), dtype=np.int64)
@@ -315,7 +331,7 @@ _OFFSET_TO_TILE = np.array(
     (0x00, 0x01, 0x21, 0x20), dtype=np.int64
 )  # $27D3, by quadrant
 
-# ``setup`` ($2625) packed into one int64 vector so the njit signatures stay short.
+# ``setup`` ($2625) packed into one int64 vector so the kernel signatures stay short.
 S_QUAD, S_C3, S_C1D, S_REF_LO, S_REF_HI = 0, 1, 2, 3, 4
 S_VANGLE, S_OBS_ZH, S_OBS_ZF, S_LEFT, S_RIGHT = 5, 6, 7, 8, 9
 S_TABLE = 10  # $283D BIT $9AF6: 1 == the play path's $37F2 examine
@@ -356,23 +372,6 @@ def _clamp(v, lo, hi):
     if v > hi:
         return hi
     return v
-
-
-@spec
-def _tile_height(mem, x, y):
-    """projector._tile_height: ($28E9) height, tile byte and object levels walked."""
-    b = _tile_byte(mem, x, y)
-    if b < _OBJECT_TILE:
-        return b >> 4, b, 0
-    slot = b & 0x3F
-    levels = 1
-    for _ in range(_NUM_SLOTS):
-        flags = int(mem[_OFLAGS + slot])
-        if flags < 0x40:  # $28FA CMP #$40: this level is on the ground
-            break
-        slot = flags & 0x3F
-        levels += 1
-    return int(mem[_OZHEIGHT + slot]), b, levels
 
 
 @spec
@@ -788,7 +787,7 @@ def scan_scene(
 SCAN_CAP = (_N + 1) * (_N + 1)
 
 
-@njit(cache=True)
+@host
 def project_scene(mem, su, vis, row_hint, screen_h, w_scale):
     """:func:`scan_scene` on fresh scratch: ``(out[n, 11], span[n], n, n_examine,
     exam_cycles, fill[nfill], walk_cycles)`` with ``span`` the corner x extent over

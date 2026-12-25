@@ -5,18 +5,14 @@ matching the per-sub-step reference in tests/test_los_jit.py; status is LOS_CLEA
 clear) or BLOCKED. Registers are int64, masked with ``& 0xFF`` where the 6502 truncates.
 """
 
+import numba
 import numpy as np
+from gateburner.kernels import host
+from numba import prange
 
-from sentinel import jitcache, memmap
-
-jitcache.install()  # must precede numba: the cache key carries the cost constants
-
-import numba  # noqa: E402  pylint: disable=wrong-import-position
-from numba import njit, prange  # noqa: E402  pylint: disable=wrong-import-position
-
-from sentinel import passcost  # noqa: E402
-from sentinel.kern import spec  # noqa: E402
-from sentinel.writeweight import MARCH as wcost  # noqa: E402
+from sentinel import memmap, passcost
+from sentinel.kern import spec
+from sentinel.writeweight import MARCH as wcost
 
 LOS_CLEAR = 1
 BLOCKED = 0
@@ -34,7 +30,7 @@ _USE_TREE = 4
 _USE_MULTI = 8
 _POPCOUNT = np.array([bin(i).count("1") for i in range(256)], dtype=np.int64)
 
-# Per-sub-step 6502 cost, bound as njit-visible globals (sentinel.passcost).
+# Per-sub-step 6502 cost, bound as kernel-visible globals (sentinel.passcost).
 _ADD_VECTOR = wcost.ADD_VECTOR
 _ADD_VECTOR_NEG = wcost.ADD_VECTOR_NEG
 _STEP_EDGE = wcost.STEP_EDGE
@@ -135,7 +131,7 @@ _MUL_DBL_DBL_ODD = passcost.MUL_DBL_DBL_ODD
 _MUL_DBL_DBL_CARRY = passcost.MUL_DBL_DBL_CARRY
 _MUL_DBL_DBL_NEG = passcost.MUL_DBL_DBL_NEG
 
-# sentinel.memmap OBJECTS_FLAGS / _Z_HEIGHT / _Z_FRACTION / _TYPE, inlined for njit
+# sentinel.memmap OBJECTS_FLAGS / _Z_HEIGHT / _Z_FRACTION / _TYPE, inlined for the kernels
 _OFLAGS = 0x0100
 _OZHEIGHT = 0x0940
 _OZFRAC = 0x0A00
@@ -624,6 +620,17 @@ def _acc(whole, sub, frac):
     return ((whole & 0xFF) << 16) | ((sub & 0xFF) << 8) | (frac & 0xFF)
 
 
+@spec(inline=True)
+def _bits(v):
+    """Set bits of a $0D03 multiplier: each costs MUL8_BIT more than a clear one."""
+    n = np.int64(0)
+    x = v & 0xFF
+    while x:
+        n += x & 1
+        x >>= 1
+    return n
+
+
 @spec
 def march(
     mem,
@@ -991,7 +998,7 @@ def _march_one(mem, i, ax_lo, ax_hi, az_lo, az_hi, ay_lo, ay_hi, s30, seed, obs)
     return r[0], r[1], r[2], _min_xy(r[4], r[10])[0]
 
 
-@njit(cache=True, inline="always")
+@host(inline="always")
 def _balance_stride(n):
     """A step coprime to ``n``, so ``k -> (k * stride) % n`` permutes the lattice and every
     prange chunk draws a spread of headings instead of one contiguous bundle.  Near n/phi,
@@ -1010,7 +1017,7 @@ def _balance_stride(n):
     return 1
 
 
-@njit(cache=True, parallel=True)
+@host(parallel=True)
 def _march_batch_parallel(
     mem, ax_lo, ax_hi, az_lo, az_hi, ay_lo, ay_hi, s30, seed, obs
 ):
@@ -1025,7 +1032,7 @@ def _march_batch_parallel(
     return out
 
 
-@njit(cache=True)
+@host
 def _march_batch_serial(mem, ax_lo, ax_hi, az_lo, az_hi, ay_lo, ay_hi, s30, seed, obs):
     n = ax_lo.shape[0]
     out = np.empty((4, n), dtype=np.int64)
@@ -1109,17 +1116,6 @@ def _vinvert16(high, frac):
     val = ((high & 0xFF) << 8) | (frac & 0xFF)
     neg = (-val) & 0xFFFF
     return (neg >> 8) & 0xFF, neg & 0xFF
-
-
-@spec(inline=True)
-def _bits(v):
-    """Set bits of a $0D03 multiplier: each costs MUL8_BIT more than a clear one."""
-    n = np.int64(0)
-    x = v & 0xFF
-    while x:
-        n += x & 1
-        x >>= 1
-    return n
 
 
 @spec
@@ -1362,7 +1358,7 @@ def _prep_vec(h_angle, v_angle, cur_x, cur_y):
     return vx_lo, vx_hi, s2d, s30, vy_lo, vy_hi, s30
 
 
-@njit(cache=True, parallel=True)
+@host(parallel=True)
 def build_lattice(hgrid, vgrid, cxs, cys):
     """Build every keyboard-lattice ray vector, order ``for v: for h: for cx: for cy``
     (uniform cursor grid at all pitches).  Returns the six int16 component arrays plus

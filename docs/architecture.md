@@ -645,7 +645,7 @@ game.
 | `aimbatch.py` | `views.aim_table` for many boards at once |
 | `moves.py` | the search's move generation over many boards, its objective and selection |
 | `batch.py` | batched landing sweeps |
-| `kern.py`, `kern_cuda.py`, `jitcache.py` | one-source CPU/CUDA kernel specs, the CUDA launch layer, and numba's cache key |
+| `kern.py`, `kern_cuda.py` | one-source CPU/CUDA kernel specs over `gateburner.kernels`, backend selection, and the CUDA launch layer |
 | `emu.py` | the CSDb release booted and entered on vagrant-moses |
 | `statecache.py`, `atlas.py` | the landscape atlas: cached board images, and the metrics measured off them |
 | `isoview.py` | isometric SVG of any `State` |
@@ -790,16 +790,20 @@ names that tile among its `stop_cells` candidates (`test_stop_cell_partition_hol
 The scalar integer kernels are the specification of the model's bit-exact arithmetic: the
 ray march in `los_jit` (`march`, `_march_one` and their helpers), the landing track walk in
 `landtable` (`_cell_last`, `_stop_one`), the sight specs in `sight_jit` and the pricing pass
-in `pricing_jit`. Each is written once, as a plain Python function marked `@kern.spec`, and
-compiled for two targets from that one source.
+in `pricing_jit`. Each is written once, as a plain Python function marked `@kern.spec`
+(`gateburner.kernels.source`), and compiled for two targets from that one source. A spec's
+callees and tables are defined above it; one read before its definition raises `NameError`.
 
-* **CPU.** `spec` compiles in place with `numba.njit(cache=True)` (`inline=True` keeps
-  `inline="always"`), so a spec is an ordinary dispatcher and `py_func`, line numbers and
-  coverage are unchanged.
-* **CUDA.** `kern.build(fn, "cuda")` recreates each spec of the module from its own code
-  object (`types.FunctionType`) over a globals dict in which every spec name is bound to its
-  CUDA device function, then wraps it in `numba.cuda.jit(device=True)`. Callees therefore
-  resolve to the same target's builds; nothing is re-typed or re-written.
+* **CPU.** `spec` compiles in place with `numba.njit` (`inline=True` is numba's
+  `inline="always"`), so a spec is an ordinary dispatcher and `py_func` keeps its line
+  numbers and coverage. The allocating wrappers and `prange` loops that call specs are
+  marked `@host`. Without numba both decorators return the plain Python function.
+* **CUDA.** The kernels of `kern_cuda` are marked `@grid`, which recompiles every spec a
+  kernel names, and their callees in turn, as CUDA device functions from the same code
+  objects. A kernel names its specs directly, as globals of `kern_cuda`; tables are compiled
+  in as constants.
+
+`kern.specs()` lists the registered specs by `module.name`.
 
 Only the launch layer differs per target: the `prange` loops of the CPU callers
 (`stop_cells`, `march_batch`) against the one-thread-per-ray kernels of `kern_cuda`.
@@ -822,11 +826,12 @@ identity on random lattice slices of several boards, on a real device or, with
 `NUMBA_ENABLE_CUDASIM=1`, in the simulator (the `cudasim` CI job, built from the
 `Dockerfile`).
 
-Because the specs bind cost constants as compile-time globals and `@njit(cache=True)`
-invalidates only on the *defining* file's source stamp, editing `passcost.py` alone would
-leave a stale compilation charging the old cycles. `sentinel/jitcache.py` folds a digest of
-the constants and kernel sources into `NUMBA_CACHE_DIR` before numba is imported, so a change
-is a new cache.
+**Disk cache.** The specs bind cost constants as compile-time globals, and numba by itself
+invalidates a cached build only on the *defining* file's source stamp. `source`, `host` and
+`grid` name each build by a digest of the code, constants and tables it freezes in, from any
+module, so an edit to `passcost.py` recompiles exactly the kernels that use the edited
+constant. The CUDA kernels are cached on disk too. The builds are in the `__pycache__` beside
+each module, or under `NUMBA_CACHE_DIR` when it is set.
 
 ## Batched queries (`batch.py`)
 

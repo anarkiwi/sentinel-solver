@@ -5,6 +5,8 @@ import ast
 import importlib
 import inspect
 import os
+import subprocess
+import sys
 import textwrap
 
 import pytest
@@ -53,6 +55,16 @@ def cpu_backend(monkeypatch):
     monkeypatch.setenv("SENTINEL_BACKEND", "cpu")
 
 
+def callees(disp):
+    """The names a spec's globals bind to specs, its own among them."""
+    registered = set(kern.specs().values())
+    return {
+        name
+        for name, value in disp.py_func.__globals__.items()
+        if callable(value) and value.__hash__ and value in registered
+    }
+
+
 def violations(source, name, peers=()):
     """The ways a spec's ``source`` leaves the subset."""
     tree = ast.parse(textwrap.dedent(source))
@@ -87,14 +99,46 @@ def violations(source, name, peers=()):
 
 def test_specs_registered():
     names = set(kern.specs())
-    assert {"march", "_march_one", "_stop_one", "_can_see_object"} <= names
-    assert kern.specs("sentinel.landtable").keys() == {"_cell_last", "_stop_one"}
+    assert {
+        "sentinel.los_jit.march",
+        "sentinel.los_jit._edge",
+        "sentinel.rendercost._edge",
+        "sentinel.sight_jit._can_see_object",
+    } <= names
+    assert kern.specs("sentinel.landtable").keys() == {
+        "sentinel.landtable._cell_last",
+        "sentinel.landtable._stop_one",
+    }
+
+
+def test_cache_follows_an_inlined_constant():
+    """A cost constant of another module renames the cache entries of the kernels that
+    inline it, and only those."""
+    script = """
+from sentinel import passcost
+passcost.MUL8_BIT += {}
+from sentinel import landtable, los_jit, pricing_jit
+for fn in (pricing_jit.render_many, los_jit._march_batch_parallel, landtable.stop_cells):
+    print(fn.py_func.__qualname__)
+"""
+    (price, march, stop), (price_edit, march_edit, stop_edit) = (
+        subprocess.run(
+            [sys.executable, "-c", script.format(bump)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        for bump in (0, 1)
+    )
+    assert price != price_edit and march != march_edit
+    assert stop == stop_edit
 
 
 @pytest.mark.parametrize("name,disp", SPECS, ids=[n for n, _ in SPECS])
 def test_spec_subset(name, disp):
     assert not disp.targetoptions.get("fastmath")
-    assert not violations(inspect.getsource(disp.py_func), name, kern.specs())
+    source = inspect.getsource(disp.py_func)
+    assert not violations(source, name.rpartition(".")[2], callees(disp))
 
 
 @pytest.mark.parametrize(

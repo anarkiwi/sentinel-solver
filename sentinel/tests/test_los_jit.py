@@ -10,7 +10,7 @@ import time
 import numba
 import numpy as np
 import pytest
-from numba import njit
+from gateburner.kernels import host
 
 from sentinel import los, los_jit, landtable
 from sentinel.game import Game
@@ -107,7 +107,7 @@ pytestmark = pytest.mark.skipif(not los._HAVE_JIT, reason="numba not available")
 # rich object-stack scenarios
 
 
-@njit(cache=True)
+@host
 def _is_tree_cdd_reference(mem, Y, pz_sub, pz_whole, minxy, c56, cdd):
     """los._is_tree $1E69: the enemy-can-see-a-tree marker ($0CDD).  Works in a
     scratch byte, not $0079, so it only (maybe) sets $0CDD; the $1E8C compare reuses
@@ -138,7 +138,7 @@ def _is_tree_cdd_reference(mem, Y, pz_sub, pz_whole, minxy, c56, cdd):
     return ((cdd >> 1) | 0x80) & 0xFF, _OBJ_TREE_SEEN
 
 
-@njit(cache=True)
+@host
 def _object_surface_reference(
     mem, raw0, px_sub, py_sub, pz_sub, pz_whole, c58, c56, cdd
 ):
@@ -239,7 +239,7 @@ def _object_surface_reference(
     return (int(mem[_OZHEIGHT + (raw & 0x3F)]), s79, c0c, c67, c56, cdd, s60, cyc)
 
 
-@njit(cache=True)
+@host
 def _slope_quad_reference(nib, p73, p74, p75, p76, px_sub, py_sub, pz_sub, pz_whole):
     """los._slope_corner_or_quad $1D8A-$1DEE, opcode-faithful.  Returns (verdict,
     cycles): 1 blocked (ray below the slope) or 0 loop (above it)."""
@@ -331,7 +331,7 @@ def _slope_quad_reference(nib, p73, p74, p75, p76, px_sub, py_sub, pz_sub, pz_wh
     return 0, cyc  # loop
 
 
-@njit(cache=True)
+@host
 def _march_reference(
     mem,
     ax_lo,
@@ -671,7 +671,7 @@ def _march_reference(
     )
 
 
-@njit(cache=True)
+@host
 def _march_both(mem, vecs, seeds, obs):
     """Every ray through :func:`los_jit.march` and :func:`_march_reference`: two
     ``(n, 16)`` arrays of the full return tuples."""
