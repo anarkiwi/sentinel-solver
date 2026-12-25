@@ -65,12 +65,10 @@ def robust(bm, log, fn):
 def live_image(bm):
     """The whole address space the simulator (``State``/``Game``) is defined over:
     the ROM's enemy update reads tables such as ROTATION_SPEED_TABLE ($9D37) above the
-    play region.  Read as two halted halves: mem_get's u16 response length makes a full
-    request come back empty, and an auto-resumed read would tear the image."""
+    play region.  Read halted, so the machine the caller reads next is the one imaged.
+    """
     with bm.halted():
-        return bytearray(bm.mem_get(0x0000, 0x7FFF)) + bytearray(
-            bm.mem_get(0x8000, 0xFFFF)
-        )
+        return bytearray(bm.mem_get(0x0000, 0xFFFF))
 
 
 # landscape entry: the code gate ($14DC-$14F2) jumps on validation, so patch it (see navigate)
