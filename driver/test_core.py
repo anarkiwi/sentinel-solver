@@ -135,3 +135,14 @@ def test_empty_preview_stops_before_dismissal():
     with pytest.raises(RuntimeError, match="generation never installed"):
         core._enter_play(bm, tap, print)
     tap.assert_not_called()
+
+
+def test_live_image_is_one_halted_read_of_the_address_space():
+    mem = bytes(range(256)) * 256
+    resumed = []
+    bm = BinMon()
+    bm.mem_get = lambda start, end: (
+        resumed.append(bm.auto_resume) or mem[start : end + 1]
+    )
+    assert core.live_image(bm) == mem
+    assert resumed == [False] and bm.auto_resume
