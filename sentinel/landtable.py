@@ -8,28 +8,16 @@ where the march stops.  Derivation, soundness and sizing: docs/architecture.md.
 import math
 
 import numpy as np
+from gateburner.kernels import host
 
 from sentinel import los, los_jit, memmap as mm
 from sentinel import kern
 from sentinel.kern import spec
 
 try:
-    from numba import njit, prange
-
-    _HAVE_JIT = True
-except Exception:  # pragma: no cover - numba absent -> pure-Python (slow) build
-    _HAVE_JIT = False
+    from numba import prange
+except ImportError:  # pragma: no cover - numba absent
     prange = range
-
-    def njit(*args, **kwargs):
-        if len(args) == 1 and callable(args[0]) and not kwargs:
-            return args[0]
-
-        def wrap(fn):
-            return fn
-
-        return wrap
-
 
 RADIUS = 30  # max in-board tile offset (LOS quits at coord $1F, so 0..30 is the board)
 # the landset grid (pinned by tests): CURSOR_CX/CY subsampled 2:1
@@ -104,7 +92,7 @@ def seed_z(state, slot, eye_z=None):
     return z * 256 + state.obj_z_frac[slot]
 
 
-@njit(cache=True)
+@host
 def _surface_maps_mem(mem):
     """:func:`surface_maps` over a whole memory image (:func:`surface_bounds` and the
     per-tile flags, the object stack walked in place)."""
@@ -197,7 +185,7 @@ def _stop_one(ax, ay, az, surf_lo, surf_hi, flags, ex, ey, zseed, max_steps, edg
     return first, ncand
 
 
-@njit(cache=True, parallel=True)
+@host(parallel=True)
 def stop_cells(vx, vy, vz, surf_lo, surf_hi, flags, ex, ey, zseed, max_steps, edge):
     """Per ray: its first candidate landing tile (packed ``x*32+y``, -1 none) and count.
 
@@ -249,7 +237,7 @@ def _gpu():
     return kern_cuda
 
 
-@njit(cache=True, parallel=True)
+@host(parallel=True)
 def _landing_states(mems, vecs, comps, params, zseed, max_steps, edge, order, group):
     """Per image (one thread each) and lattice ray, the LOS_CLEAR landing tile, else -1.
 

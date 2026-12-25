@@ -15,7 +15,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from vice_driver import keys, wait_for_state
-from vice_driver.binmon import BinmonError
 from sentinel import memmap as mm
 from driver import boot, clock, crt as crt_mod
 from driver import sentinel_state as gs
@@ -25,7 +24,6 @@ A_SLOT = mm.PLAYER_OBJECT  # 0x000B
 A_ENERGY = mm.PLAYER_ENERGY  # 0x0C0A, 6-bit
 A_ACTION_LATCH = 0x0CE4  # bit7 set mid-pan / queued-wrap (reject transient probes)
 
-MONITOR_DROP = (TimeoutError, OSError, ConnectionError)  # dropped-socket signatures
 SCAN_EMPTY = 0x8D6A  # No key detected in this matrix pass.
 KEY_ACCEPTED = 0x8D6C  # Matrix scan found a pressed key.
 DIGIT_INPUT = 0x32E9
@@ -33,48 +31,6 @@ LANDSCAPE_SELECTED = 0x104D
 CODE_REQUIRED = 0x0C52
 PREVIEW_INPUT = 0x3572
 PLAY_LOOP = 0x363D
-
-
-# monitor resilience + full-image reads (shared by the entry nav and plan runner)
-def reconnect(bm, log=print):
-    """Re-open a dropped monitor socket (a warp/AVI stall can close it mid-op)."""
-    try:
-        bm.close()
-    except Exception:
-        pass
-    bm.connect(timeout=20.0, attempts=200, retry_delay=0.5)
-    try:
-        bm.exit()
-    except Exception:
-        pass
-    log("   (reconnected monitor socket)")
-
-
-def dropped(bm, error):
-    """Whether ``error`` is the monitor connection failing: a timeout or a socket error,
-    or a monitor that no longer answers. An error the emulator answered with is neither.
-    """
-    if isinstance(error, MONITOR_DROP):
-        return True
-    try:
-        bm.ping()
-    except (BinmonError,) + MONITOR_DROP:
-        return True
-    return False
-
-
-def robust(bm, log, fn):
-    """Run a monitor op, reconnecting + retrying on a dropped socket. An error of the
-    command itself is raised at once."""
-    for _ in range(4):
-        try:
-            return fn()
-        except (BinmonError,) + MONITOR_DROP as e:
-            if not dropped(bm, e):
-                raise
-            log(f"   monitor op dropped ({type(e).__name__}); reconnecting")
-            reconnect(bm, log)
-    return fn()
 
 
 def live_image(bm):
@@ -146,7 +102,7 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
     if snapshot_container and snapshot_host and os.path.exists(snapshot_host):
         try:
             log(f"restoring VICE snapshot {snapshot_host} (skipping tape boot)")
-            robust(bm, log, lambda: bm.load_snapshot(snapshot_container))
+            bm.load_snapshot(snapshot_container)
             restored = True
         except Exception as e:
             log(f"  snapshot restore failed ({e}); falling back to full boot")
@@ -162,11 +118,11 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
         bm.run_until_pc(DIGIT_INPUT, timeout=20.0)
         log("patching secret-code checks ($14DF/$2565/$2570)")
         for addr, data in CODE_PATCHES:
-            robust(bm, log, lambda a=addr, d=data: bm.mem_set(a, d))
+            bm.mem_set(addr, data)
         if snapshot_container and snapshot_host:
             log(f"saving VICE snapshot -> {snapshot_host} (reuse to skip next boot)")
             try:
-                robust(bm, log, lambda: bm.save_snapshot(snapshot_container))
+                bm.save_snapshot(snapshot_container)
             except Exception as e:
                 log(f"  snapshot save failed ({e}); continuing without it")
     log(f"typing landscape digits {typed_digits!r}")

@@ -1,7 +1,7 @@
 """Which enemies have any sight of one body: the player-side exposure scan as a spec."""
 
 import numpy as np
-from numba import njit
+from gateburner.kernels import host
 
 from sentinel import memmap as mm
 from sentinel.sight_jit import ZP_HI, _can_see_object, _relative_angles
@@ -35,7 +35,7 @@ def exposures(mem, zp, slot, out):
     return n
 
 
-@njit(cache=True)
+@host
 def exposures_of(mem, slot):
     """:func:`exposures` on fresh scratch -> int64 ``(n, 3)`` rows."""
     zp = np.zeros(ZP_HI, dtype=np.int64)

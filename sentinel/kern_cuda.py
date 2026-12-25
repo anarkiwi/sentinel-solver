@@ -12,25 +12,20 @@ import hashlib
 import os
 
 import numpy as np
+from gateburner.kernels import grid
 from numba import cuda
 
-from sentinel import (
-    kern,
-    landtable,
-    los_jit,
-    memmap as mm,
-    pricing_jit,
-)
+from sentinel import landtable, memmap as mm, pricing_jit
+from sentinel.landtable import _stop_one
+from sentinel.los_jit import LOS_CLEAR, _march_one
+from sentinel.pricing_jit import render_cycles
 
 BLOCK = 128
-LOS_CLEAR = los_jit.LOS_CLEAR
-_march_one = kern.build(los_jit._march_one, "cuda")
-_stop_one = kern.build(landtable._stop_one, "cuda")
 _MEMO = {}
 _MEMO_MAX = 8
 
 
-@cuda.jit(cache=True)
+@grid
 def _clear_kernel(
     mems, ax_lo, ax_hi, az_lo, az_hi, ay_lo, ay_hi, s30, seeds, obss, out
 ):
@@ -44,7 +39,7 @@ def _clear_kernel(
         out[b, i] = r[1] * mm.N + r[2] if r[0] == LOS_CLEAR else -1
 
 
-@cuda.jit(cache=True)
+@grid
 def _stop_kernel(vx, vy, vz, lo, hi, slope, ex, ey, zseed, max_steps, edge, bits):
     """Set bit ``j`` of ``bits`` for every ray with a candidate landing tile."""
     j = cuda.grid(1)
@@ -208,59 +203,57 @@ def landing_tables(states, slots, eye_z, grids, max_steps):
     return [have[memo] for memo in memos]
 
 
+def render_kernel_(mems, jobs, vis, model, scr, out):
+    """Thread ``t`` of the launch owns scratch slot ``t`` and prices jobs
+    ``t, t + threads, ...``."""
+    t = cuda.grid(1)
+    slots = scr[0].shape[0]
+    if t < slots:
+        tile_work = (
+            scr[14][t],
+            scr[15][t],
+            scr[16][t],
+            scr[17][t],
+            scr[18][t],
+            scr[19][t],
+        )
+        obj_work = (
+            scr[20][t],
+            scr[21][t],
+            scr[22][t],
+            scr[23][t],
+            scr[24][t],
+            scr[25][t],
+        )
+        for j in range(t, jobs.shape[0], slots):
+            out[j] = render_cycles(
+                mems[jobs[j, pricing_jit.J_MEM]],
+                jobs[j],
+                vis[jobs[j, pricing_jit.J_VIS]],
+                model,
+                scr[0][t],
+                scr[1][t],
+                scr[2][t],
+                scr[3][t],
+                scr[4][t],
+                scr[5][t],
+                scr[6][t],
+                scr[7][t],
+                scr[8][t],
+                scr[9][t],
+                scr[10][t],
+                scr[11][t],
+                tile_work,
+                obj_work,
+                scr[12][t],
+                scr[13][t],
+            )
+
+
 @functools.cache
 def render_kernel():
-    """The pricing kernel over :func:`pricing_jit.render_cycles`, built on first use: thread
-    ``t`` of the launch owns scratch slot ``t`` and prices jobs ``t, t + threads, ...``.
-    """
-    render_one = kern.build(pricing_jit.render_cycles, "cuda")
-
-    @cuda.jit
-    def render_kernel_(mems, jobs, vis, model, scr, out):
-        t = cuda.grid(1)
-        slots = scr[0].shape[0]
-        if t < slots:
-            tile_work = (
-                scr[14][t],
-                scr[15][t],
-                scr[16][t],
-                scr[17][t],
-                scr[18][t],
-                scr[19][t],
-            )
-            obj_work = (
-                scr[20][t],
-                scr[21][t],
-                scr[22][t],
-                scr[23][t],
-                scr[24][t],
-                scr[25][t],
-            )
-            for j in range(t, jobs.shape[0], slots):
-                out[j] = render_one(
-                    mems[jobs[j, pricing_jit.J_MEM]],
-                    jobs[j],
-                    vis[jobs[j, pricing_jit.J_VIS]],
-                    model,
-                    scr[0][t],
-                    scr[1][t],
-                    scr[2][t],
-                    scr[3][t],
-                    scr[4][t],
-                    scr[5][t],
-                    scr[6][t],
-                    scr[7][t],
-                    scr[8][t],
-                    scr[9][t],
-                    scr[10][t],
-                    scr[11][t],
-                    tile_work,
-                    obj_work,
-                    scr[12][t],
-                    scr[13][t],
-                )
-
-    return render_kernel_
+    """The pricing kernel over :func:`pricing_jit.render_cycles`, built on first use."""
+    return grid(render_kernel_)
 
 
 _MODEL_DEVICE = {}

@@ -20,7 +20,6 @@ from sentinel.sight_jit import (
 )
 from sentinel.los_jit import _bits, _vmul8
 
-DEVICE_TABLES = True  # kern._cuda_module binds this module's tables as device arrays
 _OFLAGS = mm.OBJECTS_FLAGS
 _OTYPE = mm.OBJECTS_TYPE
 _OHANG = mm.OBJECTS_H_ANGLE
