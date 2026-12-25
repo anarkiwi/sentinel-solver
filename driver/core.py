@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from vice_driver import keys, wait_for_state
+from vice_driver.binmon import BinmonError
 from sentinel import memmap as mm
 from driver import boot, clock, crt as crt_mod
 from driver import sentinel_state as gs
@@ -49,14 +50,28 @@ def reconnect(bm, log=print):
     log("   (reconnected monitor socket)")
 
 
-def robust(bm, log, fn):
-    """Run a monitor op, reconnecting + retrying on a dropped socket."""
-    from vice_driver.binmon import BinmonError
+def dropped(bm, error):
+    """Whether ``error`` is the monitor connection failing: a timeout or a socket error,
+    or a monitor that no longer answers. An error the emulator answered with is neither.
+    """
+    if isinstance(error, MONITOR_DROP):
+        return True
+    try:
+        bm.ping()
+    except (BinmonError,) + MONITOR_DROP:
+        return True
+    return False
 
+
+def robust(bm, log, fn):
+    """Run a monitor op, reconnecting + retrying on a dropped socket. An error of the
+    command itself is raised at once."""
     for _ in range(4):
         try:
             return fn()
         except (BinmonError,) + MONITOR_DROP as e:
+            if not dropped(bm, e):
+                raise
             log(f"   monitor op dropped ({type(e).__name__}); reconnecting")
             reconnect(bm, log)
     return fn()
