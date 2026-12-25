@@ -121,6 +121,19 @@ def test_failed_menu_scan_releases_the_key():
     ]
 
 
+def test_empty_menu_scan_presses_again():
+    bm = Mock(spec=BinMon)
+    bm.mem_get.return_value = core.boot.SIG_BYTES
+    bm.registers_get.side_effect = [{3: core.SCAN_EMPTY}, {3: core.KEY_ACCEPTED}]
+    bm.run_until_pc.side_effect = [None, None, RuntimeError("past the title")]
+    with pytest.raises(RuntimeError, match="past the title"):
+        core.navigate(bm, "0000")
+    assert bm.wait_for_checkpoint.call_count == 2
+    assert bm.keymatrix_set.call_args_list == [
+        call([(*core.keys.lookup("SPACE"), down)]) for down in (1, 1, 0)
+    ]
+
+
 def test_invalid_load_stops_before_typing():
     bm = Mock(spec=BinMon)
     bm.mem_get.return_value = bytes(3)

@@ -107,11 +107,16 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
         def scan():
             bm.keymatrix_set([(row, col, 1)])
             bm.wait_for_checkpoint(scan_end, timeout=5.0)
-            return bm.registers_get()[3]
 
         try:
             bm.checkpoint_toggle(scan_end, True)
-            wait_for_state(bm, scan, lambda pc: pc == KEY_ACCEPTED)
+            scan()
+            wait_for_state(
+                bm,
+                lambda: bm.registers_get()[3],
+                lambda pc: pc == KEY_ACCEPTED,
+                advance=scan,
+            )
         finally:
             bm.keymatrix_set([(row, col, 0)])
             bm.checkpoint_toggle(scan_end, False)
