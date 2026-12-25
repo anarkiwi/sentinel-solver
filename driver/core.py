@@ -24,6 +24,7 @@ A_SLOT = mm.PLAYER_OBJECT  # 0x000B
 A_ENERGY = mm.PLAYER_ENERGY  # 0x0C0A, 6-bit
 A_ACTION_LATCH = 0x0CE4  # bit7 set mid-pan / queued-wrap (reject transient probes)
 
+RELEASE_WAIT = 0x8D32  # Polling the last accepted key until it is released.
 SCAN_EMPTY = 0x8D6A  # No key detected in this matrix pass.
 KEY_ACCEPTED = 0x8D6C  # Matrix scan found a pressed key.
 DIGIT_INPUT = 0x32E9
@@ -133,12 +134,27 @@ def navigate(bm, typed_digits, log=print, snapshot_container=None, snapshot_host
     _enter_play(bm, tap, log)
 
 
+def _align_scan(bm):
+    """Start the next menu scan from the raster marker. The scan first polls the last
+    accepted key, RETURN, until it is up, so releasing it on the marker gives every
+    machine the same loop phase, which the idle play loop's enemy cursor and PRNG keep.
+    """
+    row, col = keys.lookup("RETURN")
+    bm.keymatrix_set([(row, col, 1)])
+    try:
+        bm.run_until_pc(RELEASE_WAIT, timeout=20.0)
+        bm.run_until_pc(clock.FRAME_PC, timeout=5.0)
+    finally:
+        bm.keymatrix_set([(row, col, 0)])
+
+
 def _enter_play(bm, tap, log):
     """Dismiss the rendered preview and stop at the first playable raster marker."""
     bm.run_until_pc(PREVIEW_INPUT, timeout=80.0)
     if not bm.mem_get(A_ENERGY, A_ENERGY)[0] & 0x3F:
         raise RuntimeError("landscape entry: generation never installed a player")
     log(f"  landscape generated (player slot {bm.mem_get(A_SLOT, A_SLOT)[0]})")
+    _align_scan(bm)
     tap("SPACE")
     bm.run_until_pc(PLAY_LOOP, timeout=80.0)
     bm.run_until_pc(clock.FRAME_PC, timeout=5.0)

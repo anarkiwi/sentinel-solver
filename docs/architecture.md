@@ -327,7 +327,7 @@ a memory or PC predicate rather than a host clock.
 | title → code entry | `core.navigate` | one `SPACE` accepted at `$8D6C`, then the digit prompt at `$32E9` and `CODE_PATCHES` applied at `$14DF`/`$2565`/`$2570` | — |
 | code entry | `core.navigate` | at `$8D3A` press the key, retry an empty scan at `$8D6A`, release at `$8D6C`. `$0C52` selects the code prompt | — |
 | generation | `core._enter_play` | preview input at `$3572` with player energy in `$0C0A` | `RuntimeError`: generation never installed a player |
-| preview → play | `core._enter_play` | play loop `$363D`, then `$0CE4` bit7 clear at the raster marker | monitor error or `StateTimeout` |
+| preview → play | `core._enter_play` | RETURN, held at the release poll `$8D32`, goes up on the raster marker, so play starts at one point of the frame on every machine; then `SPACE`, play loop `$363D`, then `$0CE4` bit7 clear at the raster marker | monitor error or `StateTimeout` |
 | play | `core.boot_and_play` / `GameSession` | the run ends; AVI finalized in a `finally` | — |
 
 The driver uses `vice_driver.BinMon` to save and restore `vice_code_entry.vsf`.

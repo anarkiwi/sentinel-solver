@@ -12,6 +12,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from driver import core  # noqa: E402
+from driver.emu import EmuMon  # noqa: E402
+from sentinel import emu  # noqa: E402
+from sentinel.passcost import PAL_FRAME_CYCLES  # noqa: E402
+
+RELEASE_POLL_CYCLES = 100  # one pass of the $8D32 loop, with its badline stalls
 
 
 def test_landscape_from_digits_inverts_enter_landscape():
@@ -91,12 +96,17 @@ def test_menu_keys_wait_for_the_game_scan_and_release(
     presses.extend([*digits, "RETURN"])
     if digits != "0000":
         presses.extend([*"00000000", "RETURN"])
-    presses.append("SPACE")
+    presses.extend(["RETURN", "SPACE"])
     assert bm.keymatrix_set.call_args_list == [
         call([(*core.keys.lookup(name), down)]) for name in presses for down in (1, 0)
     ]
+    align = [i for i, e in enumerate(bm.method_calls) if e[0] == "keymatrix_set"][-4]
+    assert [e.args[0] for e in bm.method_calls[align + 1 : align + 3]] == [
+        core.RELEASE_WAIT,
+        core.clock.FRAME_PC,
+    ]
     for i, event in enumerate(bm.method_calls):
-        if event[0] == "keymatrix_set" and event.args[0][0][2]:
+        if event[0] == "keymatrix_set" and event.args[0][0][2] and i != align:
             assert bm.method_calls[i - 2].args == (core.boot.MENU_SCAN,)
             assert bm.method_calls[i - 1] == call.checkpoint_toggle(7, True)
             assert bm.method_calls[i + 1] == call.wait_for_checkpoint(7, timeout=5.0)
@@ -106,6 +116,25 @@ def test_menu_keys_wait_for_the_game_scan_and_release(
     bm.checkpoint_toggle.assert_called_with(7, False)
     assert advance.call_args_list == [call(bm, 1), call(bm, 1)]
     assert bm.auto_resume is False
+
+
+@pytest.mark.oracle
+def test_play_starts_at_one_frame_position_whenever_the_menu_is_reached(monkeypatch):
+    starts, run = [], EmuMon.run_until_pc
+
+    def record(self, pc, **kwargs):
+        run(self, pc, **kwargs)
+        if pc == core.PLAY_LOOP:
+            starts.append(self.m.cycle % PAL_FRAME_CYCLES)
+
+    monkeypatch.setattr(EmuMon, "run_until_pc", record)
+    for late in (0, 1000, 7777, 13000):
+        machine = emu.boot()
+        machine.run(machine.cycle + late)
+        core.navigate(EmuMon(machine), "0042", log=lambda _msg: None)
+    half = PAL_FRAME_CYCLES // 2
+    apart = [(s - starts[0] + half) % PAL_FRAME_CYCLES - half for s in starts]
+    assert max(apart) - min(apart) <= RELEASE_POLL_CYCLES
 
 
 def test_failed_menu_scan_releases_the_key():
