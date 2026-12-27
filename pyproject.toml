@@ -1,6 +1,9 @@
 [tool.pysayme]
 roots = ["sentinel", "driver", "conftest.py"]
 behaviour = true
+strict-roots = true
+strict-reasons = true
+vectorize = true
 
 [tool.pysayme.allow]
 "sentinel/kern_cuda.py:render_kernel_ -> sentinel/pricing_jit.py:render_many" = "the CUDA thread-per-scene kernel and its CPU loop over the same specs"
