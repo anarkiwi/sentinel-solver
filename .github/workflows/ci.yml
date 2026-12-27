@@ -25,12 +25,17 @@ jobs:
         with:
           path: out/csdb
           key: csdb-${{ hashFiles('sentinel/tests/csdb.py') }}
-      - run: pip install -r requirements.txt black pylint pysayme pytest pytest-xdist
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pysayme
+          key: pysayme-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'requirements*.txt') }}
+          restore-keys: pysayme-${{ runner.os }}-
+      - run: pip install -r requirements.txt black pylint "pysayme>=0.15" pytest pytest-xdist
       - run: black --check sentinel driver conftest.py
       - run: pylint --rcfile=.pylintrc sentinel driver conftest.py
       - run: pysayme check --behaviour
       - run: python -m sentinel.tests.csdb
-      - run: pytest -n auto
+      - run: pytest -n auto -p no:pysayme
 
   cudasim:
     runs-on: ubuntu-latest
