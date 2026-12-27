@@ -51,3 +51,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: docker run --rm sentinel-cudasim pytest -n auto -m gpu sentinel/tests
+
+  ci:
+    if: always()
+    needs: [test, cudasim]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
