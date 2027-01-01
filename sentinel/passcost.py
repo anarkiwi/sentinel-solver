@@ -5,8 +5,10 @@ what is left, so passes per frame = (FRAME_CYCLES - IRQ_CYCLES) / pass cost, and
 pass cost is a property of the state.  Per-term arithmetic: docs/architecture.md.
 """
 
-LINE_CYCLES = 63  # PAL 6569 cycles per raster line
-PAL_FRAME_CYCLES = 312 * LINE_CYCLES  # PAL 6569: 312 raster lines
+from retrochipmap.c64 import PAL
+
+LINE_CYCLES = PAL.cycles_per_line
+PAL_FRAME_CYCLES = PAL.cycles_per_frame
 SHORT_IRQ = 119  # $95E9 split chain at raster 53/93/133/173: 7 entry + 112 body
 SHORT_IRQ_WRAP = 1  # the one entry a frame whose $9603 BPL wraps the split index to 4
 

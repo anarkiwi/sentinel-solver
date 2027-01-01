@@ -7,4 +7,5 @@ dejennings>=0.8.0
 vice-driver>=0.14.0
 av>=19.1.0
 vagrant-moses[monitor]>=0.57.0
+retrochipmap>=0.1.0
 pystoneburner==0.5.0
