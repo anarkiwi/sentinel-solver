@@ -853,7 +853,7 @@ def fill_frames(state, setup, fill, mode, observer, columns=None, rows=None):
     )
 
 
-FRAME_CYCLES = 19656.0  # PAL frame
+FRAME_CYCLES = float(passcost.PAL_FRAME_CYCLES)
 BASE_CYCLES = float(os.environ.get("RENDER_BASE_CYCLES", "0"))
 # term (c) plot_object ($8533) base floor (docs/architecture.md); object fill = residual.
 C_VERTEX = float(os.environ.get("RENDER_C_VERTEX", "2200"))  # transform_vertex trig
